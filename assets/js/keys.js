@@ -25,6 +25,13 @@ export const PIANO_POS = { lower: 9.6, lowest: 8.0 };
 // "Keys + hands": above the keys, looking down at them and up the wall of falling notes; the keyboard at least
 // minW white keys across [wide, tall] and the camera aimed `up` above the key line [wide, tall].
 const KEYS_CAM = { elev: 70, fov: 30, tilt: 58, minW: [44, 0], up: [1.0, 7.5] };
+// "Keys + hands" seen from the side (29 Nov 2026, the user asked for a side view): the camera up at the treble end,
+// looking down along the keyboard at the hands, gliding with them (FOLLOW); dir: from where it looks to the camera
+// (x along the keys to the treble, y up, z toward the player; [wide, tall]: in a tall picture more along the keys, so
+// they run up the picture); dist: how far [wide, tall] for keys in play `w0`
+// white keys across, further as they spread (pow); at: the point it looks at (white keys toward the bass of the
+// hands' middle (less: toward the treble), height, depth, [wide, tall] pictures)
+const SIDE_CAM = { fov: 30, dir: { wide: [0.7, 0.45, 0.55], tall: [0.85, 0.5, 0.22] }, dist: [33, 44], w0: 26, pow: 0.7, at: { wide: [-1.0, 0.4, 6.0], tall: [-2.0, 0.4, 6.4] } };
 const PORC_KEYS = '#c4c1ba';   // porcelain's colour in the Keys picture
 // The skin's tone in the Keys picture. The pale "fair" tone (handmesh.js, the default) is tuned for the warm, low light
 // of "Sheet music + hands"; under this picture's brighter, neutral light and its own tone mapping it came out almost
@@ -991,15 +998,22 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     camera.lookAt(x, camera.position.y - Math.sin(e), camera.position.z - Math.cos(e));
     return s;
   }
-  let lens = null; // (the "Keys + hands" lens, o.lens: its height in degrees; null: KEYS_CAM.fov)
+  let lens = null, sideCam = false; // (the "Keys + hands" lens, o.lens: its height in degrees; null: KEYS_CAM.fov; o.sideCam: SIDE_CAM)
   function placeCamera(camera) {
     if (combined) Object.assign(view, camera.aspect < 1.5 ? COMB_CAM.tall : COMB_CAM.wide);
-    else view.fov = lens || KEYS_CAM.fov;
+    else view.fov = sideCam ? SIDE_CAM.fov : lens || KEYS_CAM.fov;
     if (camera.fov !== view.fov) { camera.fov = view.fov; camera.updateProjectionMatrix(); }
     const vf = (camera.fov / 2) * Math.PI / 180, hf = Math.atan(Math.tan(vf) * camera.aspect);
     const e = view.elev * Math.PI / 180;
     let fx = cx, fw = width;
-    if (combined && !globalThis.__keysZoom && camera.aspect < 1.5) {
+    if (!combined && sideCam) {
+      // the side view: from the treble end, the hands' keys (FOLLOW, smooth) in the middle, further off as they spread
+      const F = followAt(camT), C = SIDE_CAM, tl = camera.aspect < 1, d = C.dist[tl ? 1 : 0] * Math.pow(F.w / C.w0, C.pow), D = tl ? C.dir.tall : C.dir.wide, n = Math.hypot(...D);
+      const A = camera.aspect < 1 ? C.at.tall : C.at.wide, at = new THREE.Vector3(F.c - A[0], A[1], A[2]);
+      camera.position.set(at.x + D[0] / n * d, at.y + D[1] / n * d, at.z + D[2] / n * d);
+      camera.lookAt(at);
+      camDbg.fx = F.c; camDbg.fw = F.w; camDbg.aspect = camera.aspect; camDbg.dist = d;
+    } else if (combined && !globalThis.__keysZoom && camera.aspect < 1.5) {
       // the tall picture: closer, following the hands (see FOLLOW), the keys' front edge F.w white keys across
       const F = followAt(camT);
       camDbg.dist = fromWrist(camera, F.c, F.w, e, vf, hf);
@@ -1085,7 +1099,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     K.forEach((v, j) => { const h = lit[j]; if (h) v.set(KX[h[0]], 0.3, 0.8 * h[1].burst + 0.15 * h[1].hold, h[1].hand); else v.set(0, 0, 0, 0); });
   }
   function render(t, camera, o = {}) {
-    camT = t; lens = o.lens > 0 ? o.lens : null;
+    camT = t; lens = o.lens > 0 ? o.lens : null; sideCam = !!o.sideCam;
     if (o.bgK != null && o.bgK !== bgK) setBackground(o.bgK);
     placeCamera(camera);
     const FM = Math.max(0, o.flash ?? 1), PM = Math.max(0, o.powder ?? 1);

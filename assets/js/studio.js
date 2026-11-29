@@ -1,6 +1,6 @@
 // Piano studio: play live from the piano, load or record a performance, watch it in 3D, and make a video. Everything runs in the browser.
 import { parseMidi, fromRecording, writeMidi, demoPiece, noteName } from './midi.js?v=13';
-import { createStage } from './stage.js?v=209';   // v209: keys.js v103 (Notes: No notes, Dust), float.js v9 (In the dark: Galaxy after galaxy, also in Room light); v208: float.js v8 (In the dark: Rising river, Dust galaxy); v207: float.js v7 (the river as dust swirling up from a low eddy); v206: realer hands (keys v102); v205: merged jelly-sheet (Notes in Sheet music + hands, Side light kept off the light sources there, held falling jellyfish resting, smooth rising) with the bubbles; v204: float.js v6 (In the dark: Rising bubbles, Mist with bubbles); v203: float.js v5 (In the dark: a low, pale mist; the river as flowing ink); v202: merged the view options (settings v17); v201: slimmer fingers; v200: Rising jellyfish; v199: the notes as Jellyfish (setNoteLook); v198: In the dark: Rising mist and Music river; v197: In the dark paint looks as lit translucent ink, mask after the in-scene fade; v196: merged dark-fluid (In the dark fluids) with rest-proportions + light-burst
+import { createStage } from './stage.js?v=213';   // v213: Size of the galaxy slider (float v12); v212: Notes "No notes": a blank page in Sheet music + hands, In the dark in the middle (float v11, paper v83); v211: keys.js v104 (Camera: Side view); v210: float.js v10 (In the dark: Growing galaxy); v209: keys.js v103 (Notes: No notes, Dust), float.js v9 (In the dark: Galaxy after galaxy, also in Room light); v208: float.js v8 (In the dark: Rising river, Dust galaxy); v207: float.js v7 (the river as dust swirling up from a low eddy); v206: realer hands (keys v102); v205: merged jelly-sheet (Notes in Sheet music + hands, Side light kept off the light sources there, held falling jellyfish resting, smooth rising) with the bubbles; v204: float.js v6 (In the dark: Rising bubbles, Mist with bubbles); v203: float.js v5 (In the dark: a low, pale mist; the river as flowing ink); v202: merged the view options (settings v17); v201: slimmer fingers; v200: Rising jellyfish; v199: the notes as Jellyfish (setNoteLook); v198: In the dark: Rising mist and Music river; v197: In the dark paint looks as lit translucent ink, mask after the in-scene fade; v196: merged dark-fluid (In the dark fluids) with rest-proportions + light-burst
 import { createListener, STYLE_NAMES } from './listen.js?v=8';
 import { drawCard, OPEN, CLOSE, STYLES } from './cards.js?v=4';
 import { INSTRUMENTS, ROOMS, makeOutput, noteOn, voice, renderPiece, loadInstrument, isLoaded, heldFor } from './synth.js?v=20';
@@ -69,7 +69,7 @@ function previewCard(kind) { // play a card over the picture, as it will appear 
 }
 
 const ui = Object.fromEntries(['play', 'seek', 'clock', 'speed', 'midifile', 'demo', 'record', 'savemidi', 'labels', 'effects', 'motion', 'mic', 'capture', 'vtitle', 'size', 'fps',
-  'export', 'prog', 'download', 'overlay', 'connect', 'volume', 'monitor', 'now', 'ribbon', 'library', 'dots', 'paths', 'trails', 'sparks', 'zap', 'current', 'cracks', 'race', 'cornerk', 'dark', 'cornerdark', 'shine', 'ballk', 'glow', 'title3d', 'ptitle', 'appear', 'darknotes', 'paletitle', 'sleeves', 'powder', 'flash', 'sidedark', 'sidelen', 'floatamount', 'keyline'].map((id) => [id, $('#' + id)]));
+  'export', 'prog', 'download', 'overlay', 'connect', 'volume', 'monitor', 'now', 'ribbon', 'library', 'dots', 'paths', 'trails', 'sparks', 'zap', 'current', 'cracks', 'race', 'cornerk', 'dark', 'cornerdark', 'shine', 'ballk', 'glow', 'title3d', 'ptitle', 'appear', 'darknotes', 'paletitle', 'sleeves', 'powder', 'flash', 'sidedark', 'sidelen', 'floatamount', 'galaxysize', 'keyline'].map((id) => [id, $('#' + id)]));
 const say = (id, text) => { $('#' + id).textContent = text; };
 const mmss = (s) => { s = Math.max(0, s); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
 const safeName = () => (P.name || 'piano').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'piano';
@@ -80,7 +80,7 @@ const fill = (el) => el.style.setProperty('--fill', `${((el.value - el.min) / (e
 const PHONE = matchMedia('(max-width: 640px)').matches; // a phone held upright: start with the tall picture looking along the keys, which fills the screen
 // New visitors start with the sheet music on soft paper (look) in ivory (paper), its hands in rose and ice (hands), the
 // title lettered in 3D.
-const DEFAULTS = { instrument: 'grand', room: 'hall', volume: 0.9, monitor: true, theme: 'aurora', view: 'sheet', look: 'paper', hands: 'rose', paper: 'ivory', finish: 'matte', trails: false, corner: 'off', cornerK: 0.5, dark: 0.5, cornerDark: 0.75, sparks: 0, zap: 0, current: 0, cracks: 0, race: 0, ballStyle: 'light', camMove: 'steady', shine: 0.5, ballK: 0.5, title3d: true, appear: false, darkNotes: false, sleeves: true, light: 'room', lightSide: 'left', sideDark: 1, sideLength: 0.5, darkFloat: 'none', floatAmount: 0.5, keyLine: true, noteLook: 'bars', pianoPos: 'lower', handPosture: 'auto', keyLayout: 'piano', powder: 0.55, flash: 0.55, background: 'normal', paleTitle: false, keysLens: 'normal', tallFill: 'rise', v: 17, dance: 'auto', camera: PHONE ? 'side' : 'front', shape: PHONE ? 'tall' : 'wide', notes: 'trails', ribbon: true, dots: true, strip: 'notes', paths: true, sheetCam: 'side', glow: 0.45, sky: 'stars', landing: 'sparks', cardOpen: true, cardOpenPaper: false, cardOpenPart: true, cardClose: true, markOn: true, part: 'whole', cardStyle: 'lumen', channel: 'Cepiano', message: 'Thank you for listening', labels: false, effects: true, motion: !matchMedia('(prefers-reduced-motion: reduce)').matches };
+const DEFAULTS = { instrument: 'grand', room: 'hall', volume: 0.9, monitor: true, theme: 'aurora', view: 'sheet', look: 'paper', hands: 'rose', paper: 'ivory', finish: 'matte', trails: false, corner: 'off', cornerK: 0.5, dark: 0.5, cornerDark: 0.75, sparks: 0, zap: 0, current: 0, cracks: 0, race: 0, ballStyle: 'light', camMove: 'steady', shine: 0.5, ballK: 0.5, title3d: true, appear: false, darkNotes: false, sleeves: true, light: 'room', lightSide: 'left', sideDark: 1, sideLength: 0.5, darkFloat: 'none', floatAmount: 0.5, galaxySize: 0.5, keyLine: true, noteLook: 'bars', pianoPos: 'lower', handPosture: 'auto', keyLayout: 'piano', powder: 0.55, flash: 0.55, background: 'normal', paleTitle: false, keysLens: 'normal', tallFill: 'rise', v: 17, dance: 'auto', camera: PHONE ? 'side' : 'front', shape: PHONE ? 'tall' : 'wide', notes: 'trails', ribbon: true, dots: true, strip: 'notes', paths: true, sheetCam: 'side', glow: 0.45, sky: 'stars', landing: 'sparks', cardOpen: true, cardOpenPaper: false, cardOpenPart: true, cardClose: true, markOn: true, part: 'whole', cardStyle: 'lumen', channel: 'Cepiano', message: 'Thank you for listening', labels: false, effects: true, motion: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 const C = { ...DEFAULTS };
 try { // v 2: note names off unless switched on again; v 3: notes are trails of light unless changed again; v 4: the
   // picture starts as the sheet music on soft paper (choices saved by the older studio this one was copied from do not
@@ -123,7 +123,7 @@ try { // v 2: note names off unless switched on again; v 3: notes are trails of 
   if (saved.channel === 'Lumen Keys') delete saved.channel; // (the channel was renamed Cepiano on 28 Nov 2026: the old default gives way; a name typed in is kept)
   if (!['normal', 'dark', 'darker', 'black'].includes(saved.background)) delete saved.background;
   if (typeof saved.paleTitle !== 'boolean') delete saved.paleTitle;
-  if (!['normal', 'wide'].includes(saved.keysLens)) delete saved.keysLens;
+  if (!['normal', 'wide', 'side'].includes(saved.keysLens)) delete saved.keysLens;
   if (!['rise', 'music'].includes(saved.tallFill)) delete saved.tallFill;
   Object.assign(C, saved, { v: 17 });
 } catch {}
@@ -461,14 +461,14 @@ ui.keyline.addEventListener('change', () => { C.keyLine = ui.keyline.checked; re
 // with Side light (shown with it only): the far side's darkness (right = complete black, the default; left = no fade), the
 // fade's length (left = short and steep, right = long and soft, the middle as designed) and the amount of what floats in
 // the dark (0.5 by default): stage.js SIDE_LEN, float.js
-for (const [k, id, fn] of [['sideDark', 'sidedark', 'setSideDark'], ['sideLength', 'sidelen', 'setSideLength'], ['floatAmount', 'floatamount', 'setFloatAmount']]) {
+for (const [k, id, fn] of [['sideDark', 'sidedark', 'setSideDark'], ['sideLength', 'sidelen', 'setSideLength'], ['floatAmount', 'floatamount', 'setFloatAmount'], ['galaxySize', 'galaxysize', 'setGalaxySize']]) {
   C[k] = Number.isFinite(Number(C[k])) ? Math.max(0, Math.min(1, Number(C[k]))) : DEFAULTS[k];
   ui[id].value = C[k]; fill(ui[id]); stage[fn](C[k]);
   ui[id].addEventListener('input', () => { C[k] = Number(ui[id].value); remember(); stage[fn](C[k]); fill(ui[id]); });
 }
 // what lives in the dark side with Side light (Nothing, the default; Rising mist; Music river; Gold flakes: float.js),
 // its amount slider shown only when something is chosen
-const showFloat = () => { $('#floatamountbox').hidden = C.darkFloat === 'none'; };
+const showFloat = () => { $('#floatamountbox').hidden = C.darkFloat === 'none'; $('#galaxysizebox').hidden = !['galaxy', 'galaxies'].includes(C.darkFloat); };
 radios($('#darkfloat'), [], C.darkFloat, (v) => { C.darkFloat = v; remember(); stage.setDarkFloat(v); showFloat(); });
 stage.setDarkFloat(C.darkFloat); showFloat();
 radios($('#handposture'), [], C.handPosture, (v) => { C.handPosture = v; remember(); stage.setHandPosture(v); });

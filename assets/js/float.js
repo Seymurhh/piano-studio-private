@@ -19,12 +19,13 @@
 //           clump of brighter stars along an arm, spiralling in, the inner parts turning faster), fainter dust between
 //           and a halo of fine grains; it grows and brightens with how much has been played recently, and the beats
 //           brighten its core.
-//   galaxies "Galaxy after galaxy": each passage (the notes up to a pause, or several seconds of playing) forms a galaxy
-//           of its own a little above the keys in the middle: every note's dust joins it, so it grows, gains its arms
-//           and brightens as the passage goes on; when the passage ends it drifts off up to the left or right, slowly
-//           turning, and settles in the sky while the next one forms. The older ones recede (smaller, fainter, as if
-//           further away), so a handful stay clearly in sight, each a record of a passage. Also in Room light in
-//           "Keys + hands" (o.room), dimmer near the lit keys.
+//   galaxies "Growing galaxy": one galaxy for the whole piece (29 Nov 2026: the user found several galaxies did not
+//           look good). Every note's dust flows to it and stays, so it starts as a small glowing knot at the first
+//           notes and grows, ring by ring, to its full size at the last note: each note's dust settles on the edge it
+//           has then (the galaxy's radius follows how much has been played: its area the music so far), on two arms
+//           spiralling round a warm core, fainter dust between and a halo of fine grains; the newest dust glows
+//           brightest, the older settles to a steady glow. In the middle of the dark side with Side light; also in
+//           Room light in "Keys + hands" (o.room), in the middle above the keys, dimmer near the lit keys.
 //   bubbles "Rising bubbles": tiny bubbles of water rising from round and behind the keys through the dark, as in deep
 //           water: mostly minute specks, some small, a rare slightly bigger one; the small ones slow, the bigger ones
 //           faster and wobblier (a gentle zigzag, a slight drift); each a thin bright rim and a glint on the lamp's side
@@ -83,14 +84,17 @@ export const FLOAT = {
   galaxy: { life: 24, grains: [24, 60], mid: { u: { wide: 0.8, tall: 0.74 }, h: 0.45 }, r: [0.16, 0.24], act: 9, arms: 2, omega: 0.05, inT: 11,
     tilt: { flat: 0.5, turn: -0.22 }, speed: 0.3,
     gain: { keys: 3.2, comb: 2.3 }, amount: { k: 3.4, pow: 0.45 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
-  // galaxy after galaxy: grains per note; seg: a passage ends after a pause of gap s (once it has minNotes notes) or
-  // after span s; it detaches detach s after its last note and drifts for drift s; form: where it forms (share of the
-  // width; its middle above the keys, picture heights, plus its radius); size: its radius when complete (picture
-  // heights, [a small passage, a big one]); settle: its size in the sky; recede: per
-  // later galaxy, its size and light, and how many later ones before it is gone; sky: where they settle (share of the
-  // space above the keys, [lowest, highest]); inT: how long dust takes to settle into the arms (s)
-  galaxies: { life: 1e5, grains: [45, 100], speed: 0.3, omega: 0.06, inT: 6, seg: { gap: 1.2, span: 8, minNotes: 3 }, detach: 0.9, drift: 7,
-    form: { u: 0.5, h: 0.04 }, darkSky: 0.3, size: [0.1, 0.17], settle: 0.8, recede: { size: 0.9, light: 0.9, keep: 8 }, sky: [0.42, 0.9],
+  // the galaxies' size (the "Size of the galaxy" slider, o.galSize 0..1): times k[0] + (k[1] - k[0]) * slider, never
+  // beyond the picture; the grains a little larger with it (times its pow) so a big one is not sparse
+  galSize: { k: [0.7, 2.1], def: 0.5, px: 0.5 },
+  // the growing galaxy: grains per note; mid: its middle (share of the width from the lamp's edge, Side light per
+  // shape; Room light; share of the height between the keys and the top); r: its full radius (picture heights, [at
+  // amount 0, at 1]), times lenK[0] .. 1 for a piece shorter than lenK[1] s; m0: its area at the first note (share of
+  // the full); old: the settled dust's light (dens: the dust per area it is set for, pow: how far it is evened out,
+  // min); inT: how long dust takes to settle into the arms (s)
+  galaxies: { life: 1e5, grains: [36, 80], speed: 0.3, omega: 0.05, inT: 6, arms: 2, tilt: { flat: 0.5, turn: -0.22 },
+    mid: { u: { wide: 0.78, tall: 0.6 }, room: 0.5, h: 0.5 }, r: [0.24, 0.36], lenK: [0.72, 150], m0: 0.04,
+    old: { dens: 900, pow: 0.75, min: 0.1 },
     gain: { keys: 3.9, comb: 2.7 }, room: 0.85, amount: { k: 2.76, pow: 0.15 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3, max: 1.8 } },
   // Notes "Dust" on their own: how long a grain lives at most (s), grains per note, light
   dustnotes: { life: 3.2, grains: [24, 56], speed: 0.3, gain: { keys: 4.5, comb: 3.4 }, amount: { k: 1, pow: 1 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
@@ -480,42 +484,40 @@ vec2 gal(float r, float th) { vec2 q = vec2(cos(th), uFlat * sin(th)) * r; float
   I *= (halo ? 0.45 : lane ? 0.55 : soft && !bulge ? 0.45 : 1.0) * (1.0 + uCore * core)`).replace('vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7))',
   'vCol = mix(mix(hc, vec3(1.0, 0.93, 0.82), 0.6 * core), vec3(1.0), 0.55 * exp(-a / 0.7))');   // (the core a warm white)
 if (!GALAXY_VERT.includes('vec3(1.0, 0.93, 0.82)')) throw new Error('float.js: the river shader changed');
-// galaxy after galaxy: the same dust and the same kinds of place in a galaxy as Dust galaxy, each grain in its own
-// passage's galaxy (aG.x: its number; the galaxy's state now in slot number mod 12: uGa middle, radius, light; uGb how
-// flat it is seen, turned by, mirrored, arms; uGc its own turn, the grains' size)
-const GALAXIES_VERT = riverVariant(`attribute vec2 aG;
-uniform vec4 uGa[12], uGb[12], uGc[12]; uniform vec2 uForm; uniform float uOmP, uInT, uCore, uRoom;
-vec2 galAt(vec4 A, vec4 B, float r, float th) { vec2 q = vec2(B.z * cos(th), B.x * sin(th)) * r; float c = cos(B.y), s = sin(B.y); return A.xy + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`,
+// the growing galaxy: the same dust and the same kinds of place as Dust galaxy, but each grain settles where the
+// galaxy's edge was when its note joined (aG.x: the share of the piece's music played by then; uPoolR the full radius,
+// uRc the radius now, uM0 the share of the area at the first note), and stays
+const GROW_VERT = riverVariant(`attribute vec2 aG;
+uniform float uArms, uOmP, uInT, uFlat, uTurn, uCore, uRoom, uCen, uRc, uM0, uOld;
+vec2 gal(float r, float th) { vec2 q = vec2(cos(th), uFlat * sin(th)) * r; float c = cos(uTurn), s = sin(uTurn); return uPool + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`,
 `  vec2 S = vec2(ku * uAspect, uLineY + 0.012);
-  int gi = int(mod(aG.x + 0.5, 12.0));
-  vec4 GA = uGa[gi], GB = uGb[gi], GC = uGc[gi];
-  float Rg = max(GA.z, 0.005);
-  off = off || GA.w <= 0.0;
+  float Rg = uPoolR, Rj = Rg * sqrt(uM0 + (1.0 - uM0) * aG.x);   // (its full radius; its radius when this note joined)
   float kind = fract(aS.z * 7.9 + aS.x * 1.7);
-  bool halo = !soft && kind < 0.13, lane = !soft && kind >= 0.13 && kind < 0.3, bulge = soft ? g3 < 0.55 : (kind >= 0.3 && kind < 0.38);
-  float arm = floor(fract(aS.w * 4.7 + (g3 < 0.25 ? aS.x * 3.1 : 0.0)) * GB.w);
-  // (on its way to where its galaxy forms: so it keeps its time even when the galaxy has moved on)
-  float T1 = clamp(length(uForm - S) / (uSpeed * (0.85 + 0.3 * g2)), 0.6, 5.0) + 0.3 * g1;
+  bool halo = !soft && kind < 0.13, lane = !soft && kind >= 0.13 && kind < 0.3, bulge = soft ? g3 < 0.4 : (kind >= 0.3 && kind < 0.37);
+  float arm = floor(fract(aS.w * 4.7 + (g3 < 0.25 ? aS.x * 3.1 : 0.0)) * uArms);
+  float T1 = clamp(length(uPool - S) / (uSpeed * (0.85 + 0.3 * g2)), 0.6, 5.0) + 0.3 * g1;
 #ifdef PLUME
   T1 += 0.9;   // (Notes "Dust": a little longer, rising first)
 #endif
   float tA = aE.x + T1, b = max(a - T1, 0.0);
-  float rIn = Rg * (0.3 + 0.8 * fract(aS.w * 8.3 + 0.21)) * (0.9 + 0.2 * g3), rEnd = rIn * (0.72 + 0.25 * g1);
+  // (mostly on the outer part of the galaxy as it was then: it grows ring by ring)
+  float rIn = Rj * (0.45 + 0.65 * fract(aS.w * 8.3 + 0.21)) * (0.9 + 0.2 * g3), rEnd = rIn * (0.8 + 0.15 * g1);
   float r, th;
   if (halo) {
-    r = Rg * (0.1 + 1.15 * sqrt(fract(aS.y * 5.3 + aS.x * 2.1)));
-    th = 6.2832 * fract(aS.x * 9.1 + aS.w) + 0.35 / (0.4 + r / Rg) * b + uOmP * tA + GC.x;
+    r = Rj * (0.15 + 1.1 * sqrt(fract(aS.y * 5.3 + aS.x * 2.1)));
+    th = 6.2832 * fract(aS.x * 9.1 + aS.w) + 0.3 / (0.4 + r / Rj) * b + uOmP * tA;
   } else if (bulge) {
-    r = Rg * (0.02 + 0.2 * pow(fract(aS.y * 3.7 + aS.x * 1.3), 1.5));
-    th = 6.2832 * fract(aS.x * 5.3 + aS.w * 2.0) + 0.9 * b + uOmP * tA + GC.x;
+    r = Rj * (0.02 + 0.2 * pow(fract(aS.y * 3.7 + aS.x * 1.3), 1.5));
+    th = 6.2832 * fract(aS.x * 5.3 + aS.w * 2.0) + 0.6 * b + uOmP * tA;
   } else {
-    // on an arm: spiralling in, then keeping its place in the arm as the galaxy turns
+    // on an arm (the same spiral for the whole piece: it only reaches further out): spiralling in, then keeping its
+    // place in the arm as the galaxy turns
     r = rEnd + (rIn - rEnd) * exp(-b / uInT);
     float wid = (lane ? 0.55 : 0.16) * (fract(aS.x * 13.1 + aS.y * 2.7) - 0.5) * (0.6 + 0.8 * r / Rg);
-    th = arm * 6.2832 / GB.w + log(r / Rg) / 0.42 + uOmP * (tA + b) + GC.x + wid + (lane ? 1.4 : 0.0);
+    th = arm * 6.2832 / uArms + log(r / Rg) / 0.42 + uOmP * (tA + b) + wid + (lane ? 1.4 : 0.0);
     r *= 1.0 + (lane ? 0.25 : 0.1) * (fract(aS.y * 11.3) - 0.5);
   }
-  vec2 E = galAt(GA, GB, r, th), p;
+  vec2 E = gal(r, th), p;
   if (a < T1) {
     float u = a / T1;
     p.x = mix(S.x, E.x, 0.7 * u + 0.3 * u * u * (3.0 - 2.0 * u));
@@ -534,13 +536,15 @@ vec2 galAt(vec4 A, vec4 B, float r, float th) { vec2 q = vec2(B.z * cos(th), B.x
     p = E;
   }
 `,
-`  float core = exp(-r / (0.12 * Rg));
-  float I = aE.w * smoothstep(0.0, 0.12, a) * (0.3 + 0.9 * exp(-a / 2.4)) * GA.w;
+`  float core = exp(-r / (0.12 * max(uRc, 0.01)));
+  // (bright as it comes, the newest ring glowing for a while, then the steady glow of the settled dust, evened out
+  // for how much there is: uOld)
+  float I = aE.w * smoothstep(0.0, 0.12, a) * (0.3 * uOld + 0.2 * exp(-a / 14.0) + 0.9 * exp(-a / 2.4));
   if (uRoom > 0.5) I *= 0.35 + 0.65 * smoothstep(uLineY, uLineY + 0.12, p.y);   // (Room light: dimmer by the lit keys)
-  if (uInk > 0.5) { float e = 1.0 - smoothstep(uFrom.x, uFrom.y, p.x / uAspect); e = 1.0 - uDark * (1.0 - e); I *= smoothstep(0.35, 0.9, 1.0 - pow(e, uGamma)); }   // (on the paper: only as it goes dark)
-  I *= (halo ? 0.45 : lane ? 0.55 : soft && !bulge ? 0.2 : soft ? 0.6 : 1.0) * (1.0 + uCore * core)`).replace('vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7))',
-  'vCol = mix(mix(hc, vec3(1.0, 0.93, 0.82), 0.6 * core), vec3(1.0), 0.55 * exp(-a / 0.7))').replace('  px *= uPx;\n', '  px *= uPx * GC.y;\n');
-if (!GALAXIES_VERT.includes('uPx * GC.y') || !GALAXIES_VERT.includes('vec3(1.0, 0.93, 0.82)')) throw new Error('float.js: the river shader changed');
+  if (uInk > 0.5 && uCen < 0.5) { float e = 1.0 - smoothstep(uFrom.x, uFrom.y, p.x / uAspect); e = 1.0 - uDark * (1.0 - e); I *= smoothstep(0.35, 0.9, 1.0 - pow(e, uGamma)); }   // (on the paper: only as it goes dark; in the middle, uCen, everywhere)
+  I *= (halo ? 0.45 : lane ? 0.55 : soft && !bulge ? 0.2 : soft ? 0.5 : 1.0) * (1.0 + uCore * core)`).replace('vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7))',
+  'vCol = mix(mix(hc, vec3(1.0, 0.93, 0.82), 0.6 * core), vec3(1.0), 0.55 * exp(-a / 0.7))');
+if (!GROW_VERT.includes('vec3(1.0, 0.93, 0.82)')) throw new Error('float.js: the river shader changed');
 // Notes "Dust" on their own (with no In the dark look made of dust): each note's dust rises from its key as a small
 // plume, higher for louder notes and longer while the note is held (its grains leave while it sounds), and fades
 const DUSTNOTES_VERT = riverVariant('',
@@ -841,74 +845,32 @@ export function createFloat() {
       uSpeed: U(R.speed), uSpread: U(R.spread ?? 0), uRise: U(R.rise ?? 0),
       uKeyU: U(Array.from({ length: 32 }, () => new THREE.Vector4(-1, -1, -1, -1))), uHandC: U([new THREE.Color('#7fb0ff'), new THREE.Color('#5fe0c8')]) };
     if (kind === 'riverrise') Object.assign(ru, { uGrow: U(R.grow), uClimbK: U(R.climb.k), uClimbP: U(R.climb.pow), uClimbD: U(R.climb.delay), uRMax: U(0.2), uTop: U(FLOAT.region.top) });
-    if (kind === 'galaxy') Object.assign(ru, { uArms: U(R.arms), uOmP: U(R.omega), uInT: U(R.inT), uFlat: U(R.tilt.flat), uTurn: U(R.tilt.turn), uCore: U(1.5) });
-    const V4 = () => U(Array.from({ length: 12 }, () => new THREE.Vector4()));
-    if (kind === 'galaxies') Object.assign(ru, { uGa: V4(), uGb: V4(), uGc: V4(), uForm: U(new THREE.Vector2()), uOmP: U(R.omega), uInT: U(R.inT), uCore: U(1.5), uRoom: U(0) });
-    const m = mat(ru, kind === 'river' ? RIVER_VERT : kind === 'riverrise' ? RISE_VERT : kind === 'galaxy' ? GALAXY_VERT : kind === 'dustnotes' ? DUSTNOTES_VERT : GALAXIES_VERT, RIVER_FRAG, additive);
-    let g = null, pts = null, times = null, piece, act = null, segs = null, layout = null, galFirst = null;
+    if (kind === 'galaxy' || kind === 'galaxies') Object.assign(ru, { uArms: U(R.arms), uOmP: U(R.omega), uInT: U(R.inT), uFlat: U(R.tilt.flat), uTurn: U(R.tilt.turn), uCore: U(1.5) });
+    if (kind === 'galaxies') Object.assign(ru, { uRoom: U(0), uCen: U(0), uRc: U(0.05), uM0: U(R.m0), uOld: U(1) });
+    const m = mat(ru, kind === 'river' ? RIVER_VERT : kind === 'riverrise' ? RISE_VERT : kind === 'galaxy' ? GALAXY_VERT : kind === 'dustnotes' ? DUSTNOTES_VERT : GROW_VERT, RIVER_FRAG, additive);
+    let g = null, pts = null, times = null, piece, act = null, grow = null;
     const scene = new THREE.Scene();
-    // galaxy after galaxy: the notes cut into passages (a pause of seg.gap s once there are seg.minNotes notes, or seg.span
-    // s of playing): for each, when it starts, its notes' times and weights (how it grows), its last note, when it
-    // detaches, and its own look (seeded): how flat it is seen and turned, mirrored, two or three arms, its own turn
-    function galaxySegments(notes) {
-      const C = R.seg, rs = mulberry32(0x6a1a7e5), of = new Int32Array(notes.length);
-      segs = [];
-      let cur = null;
-      notes.forEach((n, i) => {
-        if (cur && ((n.onset - cur.last > C.gap && cur.on.length >= C.minNotes) || n.onset - cur.t0 > C.span)) cur = null;
-        if (!cur) { cur = { t0: n.onset, last: n.onset, on: [], w: [], E: 0, flat: 0.35 + 0.45 * rs(), turn: (rs() - 0.5) * 1.2, flip: rs() < 0.5 ? -1 : 1, arms: rs() < 0.7 ? 2 : 3, phase: 6.2832 * rs(), side: rs() < 0.5 ? -1 : 1, pick: rs() }; segs.push(cur); }
-        cur.last = n.onset; cur.on.push(n.onset); cur.w.push(n.vel ?? 0.7); of[i] = segs.length - 1;
-      });
-      segs.forEach((sg, j) => { const nx = segs[j + 1]; sg.tDet = Math.min(sg.last + R.detach, nx ? nx.t0 + 0.4 : Infinity); });
-      return of;
-    }
-    // where each one settles in the sky (for this picture's shape): among seeded places on its side (up-left or
-    // up-right), the one that keeps furthest from the ones still in sight and from where the next one forms
-    function placeGalaxies(aspect, lineY, am, dark) {
-      const top = FLOAT.region.top, sky = R.sky, Es = segs.map((x) => x.E).sort((x, y) => x - y), Em = Es.length ? Es[Math.floor(Es.length / 2)] || 1 : 1;
-      const F = formAt(aspect, lineY, am), out = [];
-      segs.forEach((sg, j) => {
-        sg.Rf = (R.size[0] + (R.size[1] - R.size[0]) * Math.max(0, Math.min(1, -0.1 + 0.55 * Math.sqrt(sg.E / Em))));
-        const Rs = sg.Rf * R.settle, rp = mulberry32(0x51ab + j * 7919);
-        let best = null, bs = -1e9;
-        for (let c = 0; c < 36; c++) {
-          const ux = rp(), uy = rp();
-          // (Side light: all to the dark side, away from the lamp, filling it, a little lower too; Room light: up-left or
-          // up-right, seeded)
-          const lo = dark ? R.darkSky : sky[0], xs = dark ? 0.52 + 0.48 * ux : sg.side < 0 ? 0.5 * ux : 0.5 + 0.5 * ux;
-          const x = Rs * 1.1 + (aspect - 2.2 * Rs) * xs, y = lineY + (lo + (sky[1] - lo) * uy) * (top - lineY);
-          if (y + Rs * 0.7 > 0.99 || y - Rs * 0.7 < lineY + 0.1) continue;
-          let sc = Math.hypot(x - F[0], y - F[1]) - (F[2] + Rs) * 1.2;
-          for (let i = Math.max(0, j - R.recede.keep); i < j; i++) { const o = out[i], k = j - i; sc = Math.min(sc, Math.hypot(x - o[0], (y - o[1]) * 1.4) - (Rs + o[2] * Math.pow(R.recede.size, k)) * 1.15 + 0.012 * k); }
-          sc += 0.01 * rp();
-          if (sc > bs) { bs = sc; best = [x, y]; }
-        }
-        if (!best) best = [aspect * (dark ? 0.8 : sg.side < 0 ? 0.25 : 0.75), lineY + 0.75 * (top - lineY)];
-        out.push([best[0], best[1], Rs]); sg.P = best;
-      });
-    }
-    const formAt = (aspect, lineY, am) => { const Rm = R.size[1]; return [R.form.u * aspect, lineY + R.form.h + 0.75 * Rm, Rm]; };
+    // the growing galaxy: how much of the piece's music has been played by t (each note's light, velocity evened out
+    // in busy passages, coming in over 1.2 s), as a share of all of it; and the piece's length
     const ease = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
-    // a galaxy's state at t: its middle, radius, light and the grains' size
-    function galaxyAt(j, t, F) {
-      const sg = segs[j];
-      let grow = 1;
-      if (t < sg.tDet + 1.3) { let a = 0, b = 0; for (let i = 0; i < sg.on.length; i++) { b += sg.w[i]; a += sg.w[i] * ease((t - sg.on[i]) / 1.2); } grow = b > 0 ? a / b : 1; }
-      const e = ease((t - sg.tDet) / R.drift);
-      let k = 0;
-      for (let i = j + 1; i < Math.min(segs.length, j + R.recede.keep + 4); i++) k += ease((t - segs[i].tDet) / 5);
-      const x = F[0] + (sg.P[0] - F[0]) * e + 0.006 * Math.sin(t / 23 + sg.phase) * e, y = F[1] + (sg.P[1] - F[1]) * e + 0.05 * Math.sin(Math.PI * e) + 0.005 * Math.sin(t / 19 + 2 * sg.phase) * e;
-      const R0 = sg.Rf * (0.3 + 0.7 * grow) * (1 + (R.settle - 1) * e) * Math.pow(R.recede.size, k);
-      const light = (1 + (0.85 - 1) * e) * Math.pow(R.recede.light, k) * (1 - ease((k - (R.recede.keep - 1.5)) / 2));
-      return [x, y, R0, light, Math.max(0.55, Math.min(1, Math.sqrt(R0 / sg.Rf))), k];
+    function growOf(notes, w) {
+      const on = notes.map((n) => n.onset), cum = new Float64Array(notes.length + 1);
+      w.forEach((x, i) => { cum[i + 1] = cum[i] + x; });
+      const tot = cum[notes.length] || 1, len = notes.length ? on[on.length - 1] - on[0] : 0;
+      const at = (t) => {
+        let a = 0, b = on.length; while (a < b) { const c = (a + b) >> 1; if (on[c] <= t) a = c + 1; else b = c; }
+        let i = a - 1, e = 0;
+        for (; i >= 0 && t - on[i] < 1.2; i--) e += w[i] * ease((t - on[i]) / 1.2);
+        return Math.min(1, (cum[i + 1] + e) / tot);
+      };
+      return { at, tot, len, join: (i) => (cum[i] + 0.5 * w[i]) / tot };
     }
     function make(pc, handOf) {
       if (pts) { scene.remove(pts); g.dispose(); }
       const notes = (pc && pc.notes ? pc.notes : []).slice().sort((x, y) => x.onset - y.onset), list = [];
       const rnd = mulberry32(0x5eed1e), B = R.busy, rg = mulberry32(0x9e7e5);
       let lo = 0, hi = 0, gen = null, ni = -1;
-      // (galaxy after galaxy: the passages, from the notes alone: a galaxy for each)
-      const segOf = kind === 'galaxies' ? galaxySegments(notes) : null;
+      const wOf = kind === 'galaxies' ? [] : null;   // (the growing galaxy: each note's light, to know how far it has grown)
       for (const n of notes) {
         ni++;
         // how busy the music is round it (notes a second within B.win s): a busy passage lets each note go with less
@@ -922,10 +884,12 @@ export function createFloat() {
         if (gen && (n.onset - gen.last > R.gen.gap || n.onset - gen.t0 > R.gen.span)) gen = null;
         if (kind === 'riverrise' && !gen) gen = { t0: n.onset, seed: rg() };
         if (gen) gen.last = n.onset;
-        if (segOf) segs[segOf[ni]].E += Math.min(1, vel) * f;
-        const ga = segOf ? [segOf[ni], 0] : [gen ? gen.t0 : 0, gen ? gen.seed : 0];
+        if (wOf) wOf.push(Math.min(1, vel) * f);
+        const ga = [gen ? gen.t0 : 0, gen ? gen.seed : 0], gi = list.length;
         for (let i = 0; i < k; i++) { const sx = rnd(), sy = rnd(), sz = rnd(); list.push([n.onset + span * Math.pow(rnd(), 1.4), n.pitch, hand, (0.35 + 0.65 * Math.min(1, vel)) * f / kf, sx, sy, sz, ns, ga[0], ga[1]]); }
+        if (wOf) for (let i = gi; i < list.length; i++) list[i][9] = ni;   // (its note, for where it joins: below)
       }
+      if (wOf) { grow = growOf(notes, wOf); for (const r of list) { r[8] = grow.join(r[9]); r[9] = 0; } }
       list.sort((x, y) => x[0] - y[0]);
       const N = list.length, E = new Float32Array(Math.max(1, N) * 4), Sd = new Float32Array(Math.max(1, N) * 4), Gd = new Float32Array(Math.max(1, N) * 2);
       times = new Float32Array(N);
@@ -934,7 +898,6 @@ export function createFloat() {
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, N) * 3), 3));
       g.setAttribute('aE', new THREE.BufferAttribute(E, 4)); g.setAttribute('aS', new THREE.BufferAttribute(Sd, 4));
       if (kind === 'riverrise' || kind === 'galaxies') g.setAttribute('aG', new THREE.BufferAttribute(Gd, 2));
-      if (segs) { const lw = (x) => { let a = 0, b = times.length; while (a < b) { const c = (a + b) >> 1; if (times[c] < x) a = c + 1; else b = c; } return a; }; for (const sg of segs) sg.first = lw(sg.t0 - 1e-3); layout = null; }
       // (the dust galaxy: how much has been played recently, 10 times a second: each note's velocity, coming in over a
       // second or two and fading over R.act s, scaled by its 90th percentile)
       if (kind === 'galaxy') {
@@ -947,6 +910,7 @@ export function createFloat() {
       pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
     }
     const lower = (x) => { let a = 0, b = times.length; while (a < b) { const c = (a + b) >> 1; if (times[c] < x) a = c + 1; else b = c; } return a; };
+    const galK = (o) => { const G = FLOAT.galSize, v = Number.isFinite(o.galSize) ? Math.max(0, Math.min(1, o.galSize)) : G.def; return G.k[0] + (G.k[1] - G.k[0]) * v; };
     return {
       update(o, tb) {
         if (piece !== o.piece || !g) { piece = o.piece; make(o.piece, o.handOf); }
@@ -955,52 +919,49 @@ export function createFloat() {
         u.uT.value = t; u.uKick.value = tb.kick(t); u.uPulse.value = Math.min(1.2, tb.pulse(t)); u.uAmt.value = am;
         u.uPx.value = o.H / 1080; u.uLife.value = R.life;
         // the amount: 0 nothing, then more grains, a wider eddy and more light, evenly to the eye
-        u.uRGain.value = R.gain[o.view] * A.k * Math.pow(am, A.pow);
+        u.uRGain.value = R.gain[o.view] * A.k * Math.pow(am, A.pow) * (o.fadeAll ?? 1);   // (and the whole picture's fade in and out: "Sheet music + hands")
         if (kind === 'river') {
-          const pu = (tall ? R.pool.u.tall : R.pool.u.wide) * aspect;
+          const pu = (o.center ? 0.5 : tall ? R.pool.u.tall : R.pool.u.wide) * aspect;   // (o.center: Notes "No notes", in the middle)
           // the eddy's size (kept within the picture), and its middle low in the dark side, just above the keys
           const r = Math.min(R.pool.r[0] + (R.pool.r[1] - R.pool.r[0]) * am, (1 - pu / aspect) * aspect * 0.6 + 0.02);
           u.uPoolR.value = r;
           u.uPool.value.set(pu + 0.02 * Math.sin(t / 37) * aspect, o.lineY + R.pool.lift + R.pool.h * 0.7 * r + 0.012 * Math.sin(t / 29 + 1));
         } else if (kind === 'riverrise') {
           // each eddy born low with this radius, widening as it climbs, never wider than the dark side's room
-          const pu = (tall ? R.pool.u.tall : R.pool.u.wide) * aspect;
+          const pu = (o.center ? 0.5 : tall ? R.pool.u.tall : R.pool.u.wide) * aspect;
           u.uPoolR.value = Math.min(R.pool.r[0] + (R.pool.r[1] - R.pool.r[0]) * am, (aspect - pu) * 0.5);
           u.uRMax.value = Math.min(R.rmax * (FLOAT.region.top - o.lineY), (aspect - pu) * 0.85);
           u.uPool.value.set(pu + 0.02 * Math.sin(t / 37) * aspect, o.lineY);
         } else if (kind === 'dustnotes') {
           // (nothing to place: the dust rises from its keys)
         } else if (kind === 'galaxies') {
-          // each passage's galaxy where it is now, in the slot its grains read (its number mod 12); the oldest still in
-          // sight bounds what is drawn
-          const key = `${aspect.toFixed(3)}|${o.lineY.toFixed(3)}|${am.toFixed(2)}|${o.room ? 1 : 0}`;
-          if (layout !== key && segs.length) { placeGalaxies(aspect, o.lineY, am, !o.room); layout = key; }
-          const F = formAt(aspect, o.lineY, am);
-          u.uForm.value.set(F[0], F[1]); u.uRoom.value = o.room ? 1 : 0;
-          u.uCore.value = 0.8 + 0.4 * Math.min(1.2, tb.pulse(t));
+          // the growing galaxy: in the middle of the dark side (Side light) or above the keys (Room light), its full size
+          // kept within the picture (a little smaller for a short piece), its radius now following the music played so
+          // far; the settled dust's light evened out for how much there is
+          const top = FLOAT.region.top, gx = (o.room || o.center ? R.mid.room : tall ? R.mid.u.tall : R.mid.u.wide) * aspect, gy = o.lineY + R.mid.h * (1.0 - o.lineY), gk = galK(o);   // (half way between the keys and the top of the picture)
+          const lenF = R.lenK[0] + (1 - R.lenK[0]) * Math.min(1, grow.len / R.lenK[1]);
+          const Rf = Math.max(0.03, Math.min((R.r[0] + (R.r[1] - R.r[0]) * am) * lenF * gk, Math.min(gx, aspect - gx) * 1.08, (gy - o.lineY - 0.02) / 0.42, (1.0 - gy) / 0.42));   // (its faint edge may run off the picture)
+          u.uPx.value *= Math.pow(gk, FLOAT.galSize.px);
+          u.uPoolR.value = Rf;
+          u.uRc.value = Rf * Math.sqrt(R.m0 + (1 - R.m0) * grow.at(t));
+          u.uPool.value.set(gx + 0.008 * Math.sin(t / 41) * aspect, gy + 0.006 * Math.sin(t / 31 + 2));
+          u.uOld.value = Math.max(R.old.min, Math.min(1, Math.pow(R.old.dens * Rf * Rf / grow.tot, R.old.pow)));
+          u.uRoom.value = o.room ? 1 : 0; u.uCen.value = o.center ? 1 : 0;
+          u.uCore.value = 1.0 + 0.5 * Math.min(1.2, tb.pulse(t));
           if (o.room) u.uRGain.value *= R.room;
-          let jc = -1; { let a = 0, b = segs.length; while (a < b) { const c = (a + b) >> 1; if (segs[c].t0 <= t) a = c + 1; else b = c; } jc = a - 1; }
-          for (let s2 = 0; s2 < 12; s2++) { u.uGa.value[s2].set(0, 0, 0, 0); }
-          let j0 = jc + 1;
-          for (let j = jc; j >= Math.max(0, jc - 11); j--) {
-            const st = galaxyAt(j, t, F), sg = segs[j], sl = j % 12;
-            if (st[5] > R.recede.keep + 0.5) break;
-            u.uGa.value[sl].set(st[0], st[1], st[2], st[3]); u.uGb.value[sl].set(sg.flat, sg.turn, sg.flip, sg.arms); u.uGc.value[sl].set(sg.phase, st[4], 0, 0);
-            j0 = j;
-          }
-          galFirst = j0 <= jc ? segs[j0].first : null;
         } else {
           // the galaxy: in the middle of the dark side above the keys, its size following the recent music, kept within
           // the picture; its core brighter on the beats
-          const top = FLOAT.region.top, gx = (tall ? R.mid.u.tall : R.mid.u.wide) * aspect, gy = o.lineY + R.mid.h * (top - o.lineY);
-          const size = (R.r[0] + (R.r[1] - R.r[0]) * am) * (0.7 + 0.4 * (act ? act(t) : 0.5));
-          u.uPoolR.value = Math.max(0.02, Math.min(size, (aspect - gx) * 0.95, (gy - o.lineY - 0.02) / 0.62, (0.99 - gy) / 0.62));
+          const top = FLOAT.region.top, gx = (o.center ? 0.5 : tall ? R.mid.u.tall : R.mid.u.wide) * aspect, gy = o.lineY + R.mid.h * (top - o.lineY);
+          const gk = galK(o), size = (R.r[0] + (R.r[1] - R.r[0]) * am) * (0.7 + 0.4 * (act ? act(t) : 0.5)) * gk;
+          u.uPoolR.value = Math.max(0.02, Math.min(size, Math.min(gx, aspect - gx) * 0.95, (gy - o.lineY - 0.02) / 0.55, (0.995 - gy) / 0.55));
+          u.uPx.value *= Math.pow(gk, FLOAT.galSize.px);
           u.uPool.value.set(gx + 0.01 * Math.sin(t / 41) * aspect, gy + 0.008 * Math.sin(t / 31 + 2));
           u.uCore.value = 1.4 + 0.6 * Math.min(1.2, tb.pulse(t));
         }
         for (let i = 0; i < 32; i++) u.uKeyU.value[i].set(...[0, 1, 2, 3].map((j) => { const p = i * 4 + j; return p >= 21 && p <= 108 ? o.keyAt(p) : -1; }));
         if (o.handColors) for (let h = 0; h < 2; h++) if (o.handColors[h]) u.uHandC.value[h].copy(o.handColors[h]);
-        const a = kind === 'galaxies' ? (galFirst ?? times.length) : lower(t - R.life - 0.01), b = am > 0 ? lower(t + 1e-4) : a;
+        const a = kind === 'galaxies' ? 0 : lower(t - R.life - 0.01), b = am > 0 ? lower(t + 1e-4) : a;
         g.setDrawRange(a, Math.max(0, b - a));
         return b - a;
       },

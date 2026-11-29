@@ -3716,8 +3716,9 @@ export function buildPaper(T, tools, piece, opts = {}) {
     pickCam(o.camMove); // (a moving camera chosen on purpose moves even with the gentle movement off: that only calms Steady)
     const c = o.cam || camFor(camera.aspect, o.motion !== false || cineOn), live = !!o.live || !S, L = live ? liveLayout : layout;
     if (camera.fov !== c.fov || camera.near !== NEAR || camera.far !== FAR) { camera.fov = c.fov; camera.near = NEAR; camera.far = FAR; camera.updateProjectionMatrix(); }
-    printed.visible = !live; liveGroup.visible = live;
-    if (printedPools) printedPools.visible = !live;
+    // (o.blank: a blank page, no music printed on it: "Sheet music + hands" with Notes "No notes", 29 Nov 2026)
+    printed.visible = !live && !o.blank; liveGroup.visible = live;
+    if (printedPools) printedPools.visible = !live && !o.blank;
     if (LG.pools) LG.pools.visible = live;
     if (live) liveBase = Math.floor(t / LIVE.period) * LIVE.period;
     const p = place(camera, L, t, c);

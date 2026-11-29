@@ -6,11 +6,11 @@ import { buildFlight, voicesFromPiece } from './flight.js?v=14';
 import { buildDancer } from './dancer.js?v=9';
 import { buildScore } from './score.js?v=20';
 import { buildSheet } from './sheet.js?v=9';
-import { buildPaper, HAND_PAIRS, PAPERS, PAPER_DEFAULT, FINISHES, FINISH_DEFAULT, CORNER_STYLES, CAM_MOVES, SHINE_DEFAULT, CAM, stillFit } from './paper.js?v=82'; // v82: Side light faded in the paper's own materials (o.side), its lit notes and balls shining in the dark; v81: view options (background darkness on a dark page, the title kept pale with dark notes, the finish buttons' dark-notes chips); v80: the play point past the middle (openAt glide, centred shadow window)
+import { buildPaper, HAND_PAIRS, PAPERS, PAPER_DEFAULT, FINISHES, FINISH_DEFAULT, CORNER_STYLES, CAM_MOVES, SHINE_DEFAULT, CAM, stillFit } from './paper.js?v=83'; // v83: o.blank (a blank page, for Notes "No notes"); v82: Side light faded in the paper's own materials (o.side), its lit notes and balls shining in the dark; v81: view options (background darkness on a dark page, the title kept pale with dark notes, the finish buttons' dark-notes chips); v80: the play point past the middle (openAt glide, centred shadow window)
 import { loadGlyphs } from './glyphs.js?v=2';
-import { buildKeys } from './keys.js?v=103';   // v103: Notes 'none' (no falling or rising notes: the keys, hands, bursts and In the dark only) and 'dust' (keys.js draws no notes; float.js the rising dust); v102: realer hands (handmesh v47, the Keys skin tone pinker); v101: jellyfish in Sheet music + hands (sheetJelly), a held falling one resting on its key, Side light in the materials there too; v100: merged the view options (background darkness, the Keys + hands lens, glass hands readable there); v99: slimmer fingers (handmesh v46); v98: Rising jellyfish (noteLook 'rise'); v97: the notes as Jellyfish (opts.noteLook, setNoteLook); v96: the hands' colours for In the dark (handColors); v95: merged: free fingers rest low and curved + finger proportions, with light and burst (Colours in Keys + hands, the struck key's burst, light sources kept in Side light)
-import { createFloat, FLOAT_KINDS, FLOAT_OLD } from './float.js?v=9';   // v9: In the dark: Galaxy after galaxy (each passage's dust forms a galaxy that drifts off into the sky, to the dark side in Side light; also in Room light in Keys + hands), Notes "Dust" (rising plumes feeding the dust looks, or rising and fading); v8: In the dark: Rising river (each burst of notes an eddy of dust that rises and widens) and Dust galaxy (the dust settling into a turning spiral galaxy); v7: Music river as glowing dust again (as v4), flowing low along the keys into a low eddy that swirls up, the Amount even, busy passages evened out; v6: In the dark: Rising bubbles, and Mist with bubbles (tiny water bubbles of many sizes rising through the dark, streams of them from the struck keys); v5: Rising mist a fine, pale haze hanging low over the keys, the Amount even to the eye (0 nothing); Music river drawn as a fluid (the grains drawn out along the flow: marbled ink, not dots), busy passages never blown out; v4: In the dark: Rising mist and Music river (nothing masked: seen by the light that reaches it), gold flakes; v3: the paint looks as lit veins of translucent ink, feathered into the dark; the mask follows the in-scene fade (uApply); v2: In the dark: smoke, marbled ink, teal and gold, hot and cold (fluids, in time with the music) and gold flakes, at any darkness; v1: silk ribbon, glass drops, gold flakes
-import { buildBeams } from './beams.js?v=46'; // v46: no bubbles with the jellyfish (bubbles: false), the shade exposed; v45: the bursts at the keys in their own sprites, the puff's core capped
+import { buildKeys } from './keys.js?v=104';   // v104: the Side view camera (SIDE_CAM); v103: Notes 'none' (no falling or rising notes: the keys, hands, bursts and In the dark only) and 'dust' (keys.js draws no notes; float.js the rising dust); v102: realer hands (handmesh v47, the Keys skin tone pinker); v101: jellyfish in Sheet music + hands (sheetJelly), a held falling one resting on its key, Side light in the materials there too; v100: merged the view options (background darkness, the Keys + hands lens, glass hands readable there); v99: slimmer fingers (handmesh v46); v98: Rising jellyfish (noteLook 'rise'); v97: the notes as Jellyfish (opts.noteLook, setNoteLook); v96: the hands' colours for In the dark (handColors); v95: merged: free fingers rest low and curved + finger proportions, with light and burst (Colours in Keys + hands, the struck key's burst, light sources kept in Side light)
+import { createFloat, FLOAT_KINDS, FLOAT_OLD } from './float.js?v=12';   // v12: the galaxies' size (o.galSize), larger by default; v11: o.center (Notes "No notes": the dust looks in the middle), the dust looks fade with the picture; v10: In the dark: Growing galaxy (one galaxy for the piece, growing ring by ring with the music played) in place of Galaxy after galaxy; v9: In the dark: Galaxy after galaxy (each passage's dust forms a galaxy that drifts off into the sky, to the dark side in Side light; also in Room light in Keys + hands), Notes "Dust" (rising plumes feeding the dust looks, or rising and fading); v8: In the dark: Rising river (each burst of notes an eddy of dust that rises and widens) and Dust galaxy (the dust settling into a turning spiral galaxy); v7: Music river as glowing dust again (as v4), flowing low along the keys into a low eddy that swirls up, the Amount even, busy passages evened out; v6: In the dark: Rising bubbles, and Mist with bubbles (tiny water bubbles of many sizes rising through the dark, streams of them from the struck keys); v5: Rising mist a fine, pale haze hanging low over the keys, the Amount even to the eye (0 nothing); Music river drawn as a fluid (the grains drawn out along the flow: marbled ink, not dots), busy passages never blown out; v4: In the dark: Rising mist and Music river (nothing masked: seen by the light that reaches it), gold flakes; v3: the paint looks as lit veins of translucent ink, feathered into the dark; the mask follows the in-scene fade (uApply); v2: In the dark: smoke, marbled ink, teal and gold, hot and cold (fluids, in time with the music) and gold flakes, at any darkness; v1: silk ribbon, glass drops, gold flakes
+import { buildBeams } from './beams.js?v=47'; // v47: page false (a blank page: nothing at the notes); v46: no bubbles with the jellyfish (bubbles: false), the shade exposed; v45: the bursts at the keys in their own sprites, the puff's core capped
 
 const THEMES = {
   aurora: { bg: ['#000000', '#01030a'], fog: '#000103', runway: '#020304', trim: '#3dffa0', led: '#35ff8a', ledLight: 1.1, dim: 0.3, felt: '#06301c', white: '#eef5f1', black: '#050607',
@@ -296,7 +296,7 @@ export function createStage(canvas) {
       camPaper.aspect = W / ht; camPaper.clearViewOffset();
       // (each note lit whole as it is played, unless the cracks of light are chosen; the thin lines, trails and the
       // corner shade sized for the whole picture as drawn; drawn at full light, the whole picture faded at the end)
-      S.paper.render(this.t, camPaper, { ...this.opts, res: bufSize.set(W, H), fade: false, cam: flatCam(tall, W, H), camMove: 'steady', cracks: S.cracks > 0 ? S.cracks : 0.85, crackSolid: !(S.cracks > 0), shadeFit: FLAT_SHADE, trailLeap: true, side: sideC });
+      S.paper.render(this.t, camPaper, { ...this.opts, ...(S.noteLook === 'none' ? { blank: true, paths: false, sparks: 0, zap: 0 } : null), res: bufSize.set(W, H), fade: false, cam: flatCam(tall, W, H), camMove: 'steady', cracks: S.cracks > 0 ? S.cracks : 0.85, crackSolid: !(S.cracks > 0), shadeFit: FLAT_SHADE, trailLeap: true, side: sideC });
       camPaper.setViewOffset(W, ht, 0, -dy, W, H);
       readBuffer.viewport.set(0, 0, W, H); readBuffer.scissor.set(0, 0, W, H); r.setRenderTarget(readBuffer);
       r.render(S.paper.scene, camPaper);
@@ -343,9 +343,9 @@ export function createStage(canvas) {
     const u = side.material.uniforms, at = S.floatAt;
     const flashes = (S.keysView.lit ? S.keysView.lit() : []).map((f) => { S.keysView.keyPoint(f.pitch, floatV).project(at.cam); return { x: floatV.x * 0.5 + 0.5, y: (floatV.y * 0.5 + 0.5) * at.ky, heat: f.heat, color: f.color }; });
     for (let p = 21; p <= 108; p++) { S.keysView.keyPoint(p, floatV).project(at.cam); floatKeyU[p] = floatV.x * 0.5 + 0.5; }   // (each key's place across the picture)
-    // (in Room light only Galaxy after galaxy of the In the dark looks; Notes "Dust" always)
-    const kind = S.sideLit || (S.view === 'keys' && S.darkFloat === 'galaxies') ? S.darkFloat : 'none';
-    floatCount = floater.draw(r, target, { kind, dust: S.noteLook === 'dust', room: !!S.floatRoom, t: S.floatT, amount: S.floatAmount, piece: S.piece, W: readBuffer.width, H: readBuffer.height, lineY: at.lineY, right: S.lightSide === 'right',
+    // (in Room light only Growing galaxy of the In the dark looks; Notes "Dust" always)
+    const kind = S.sideLit || (S.darkFloat === 'galaxies' && (S.view === 'keys' || S.noteLook === 'none')) ? S.darkFloat : 'none';   // (and in Sheet music + hands with No notes)
+    floatCount = floater.draw(r, target, { kind, dust: S.noteLook === 'dust', center: S.noteLook === 'none', galSize: S.galaxySize, room: !!S.floatRoom, t: S.floatT, amount: S.floatAmount, piece: S.piece, W: readBuffer.width, H: readBuffer.height, lineY: at.lineY, right: S.lightSide === 'right',
       view: S.view === 'keys' ? 'keys' : 'comb', scene: readBuffer.texture, flashes, fadeAll: S.view === 'sheetkeys' && S.paper ? Math.pow(S.paper.probe.fade, 2.2) : 1,
       fade: { from: u.uFrom.value, gamma: u.uGamma.value, hot: u.uHot.value, keep: u.uKeep.value, dark: u.uDark.value, apply: u.uApply.value },
       keyU: floatKeyU, handOf: S.keysView.handOf, handColors: S.keysView.handColors ? S.keysView.handColors() : null });
@@ -353,7 +353,7 @@ export function createStage(canvas) {
   const clip = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)]; // hide the part of a note that has passed the keys
   const dot = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   const beamTex = canvasTex(32, 128, (g, w, h) => { const r = g.createLinearGradient(0, h, 0, 0); r.addColorStop(0, 'rgba(255,255,255,.95)'); r.addColorStop(0.25, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); });
-  const S = { background: 'normal', paleTitle: false, keysLens: 'normal', tallFill: 'rise', light: 'room', lightSide: 'left', sideDark: 1, sideLen: SIDE_LEN.def, darkFloat: 'none', floatAmount: 0.5, floatAt: null, keyLine: true, noteLook: 'bars', pianoPos: 'lower', sleeves: true, powder: AT_KEYS.def, flash: AT_KEYS.def, look: 'paper', title: null, composer: '', mark: '', glyphs: null, hands: 'rose', paperTone: PAPER_DEFAULT, finish: FINISH_DEFAULT, trails: false, corner: 'off', cornerK: 0.5, dark: 0, cornerDark: 0, sparks: 0, zap: 0, current: 0, cracks: 0, race: 0, ballStyle: 'light', camMove: 'steady', shine: SHINE_DEFAULT, ballK: 0.5, notes: 'trails', ribbon: true, dots: true, strip: 'notes', paths: true, sheet: null, sheetCam: 'side', glow: 0.45, sky: 'stars', landing: 'sparks', score: null, theme: 'aurora', camera: 'front', trail: null, pool: [], labels: true, effects: true, motion: true, piece: null, view: 'piano', voices: [], mic: null, flight: null, scene: null, keys: [], items: [], beams: [], live: new Map(), far: 60, cam: null };
+  const S = { background: 'normal', paleTitle: false, keysLens: 'normal', tallFill: 'rise', light: 'room', lightSide: 'left', sideDark: 1, sideLen: SIDE_LEN.def, darkFloat: 'none', floatAmount: 0.5, galaxySize: 0.5, floatAt: null, keyLine: true, noteLook: 'bars', pianoPos: 'lower', sleeves: true, powder: AT_KEYS.def, flash: AT_KEYS.def, look: 'paper', title: null, composer: '', mark: '', glyphs: null, hands: 'rose', paperTone: PAPER_DEFAULT, finish: FINISH_DEFAULT, trails: false, corner: 'off', cornerK: 0.5, dark: 0, cornerDark: 0, sparks: 0, zap: 0, current: 0, cracks: 0, race: 0, ballStyle: 'light', camMove: 'steady', shine: SHINE_DEFAULT, ballK: 0.5, notes: 'trails', ribbon: true, dots: true, strip: 'notes', paths: true, sheet: null, sheetCam: 'side', glow: 0.45, sky: 'stars', landing: 'sparks', score: null, theme: 'aurora', camera: 'front', trail: null, pool: [], labels: true, effects: true, motion: true, piece: null, view: 'piano', voices: [], mic: null, flight: null, scene: null, keys: [], items: [], beams: [], live: new Map(), far: 60, cam: null };
   const labelMats = new Map(), ray = new THREE.Raycaster(), point = new THREE.Vector2(), bufSize = new THREE.Vector2();
   const paperLook = () => S.view === 'sheet' && S.look === 'paper';
   const paperIn = () => paperLook() || S.view === 'sheetkeys'; // (the pictures with the paper in them)
@@ -450,7 +450,7 @@ export function createStage(canvas) {
         const jr = g.W < g.H ? JELLY_SHEET.tall : JELLY_SHEET.wide;
         S.jellyAt = { fade: lineY + jr[0] * (riseY - lineY), top: lineY + jr[1] * (riseY - lineY) };   // (the rising jellyfish's fade)
         S.beams.update(t, list, { aspect: g.W / g.H, W: g.W, H: g.H, tone: (PAPERS.find((p) => p.id === S.paperTone) || PAPERS[0]).swatch, lineY, paperY,
-          ss: Math.abs(sb.x - sa.x) / 2, fade: g.fade ?? 1, rise: g.W < g.H ? RISE.tall : RISE.wide, riseY, powder: atKeys(S.powder), flash: atKeys(S.flash), bubbles: S.noteLook === 'bars' }); };
+          ss: Math.abs(sb.x - sa.x) / 2, fade: g.fade ?? 1, rise: g.W < g.H ? RISE.tall : RISE.wide, riseY, powder: atKeys(S.powder), flash: atKeys(S.flash), bubbles: S.noteLook === 'bars', page: S.noteLook !== 'none' }); };
       [bloom.strength, bloom.radius, bloom.threshold] = S.paper.bloom.pass;
       bloom.compositeMaterial.uniforms.bloomFactors.value = S.paper.bloom.mips;
       renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1;
@@ -643,9 +643,9 @@ export function createStage(canvas) {
   function render(t, live = false) {
     if (!S.scene) build();
     S.sideLit = S.light === 'side' && (S.view === 'keys' || S.view === 'sheetkeys');   // (Side light: SIDE_FADE)
-    // ("Galaxy after galaxy" also shows in Room light in "Keys + hands", over its dark starry wall, and Notes "Dust" in
+    // ("Growing galaxy" also shows in Room light in "Keys + hands", over its dark starry wall, and Notes "Dust" in
     // both hand pictures: the pass then only carries them, the picture left as it is: no fade, uDark 0)
-    S.floatRoom = !S.sideLit && ((S.view === 'keys' && S.darkFloat === 'galaxies') || ((S.view === 'keys' || S.view === 'sheetkeys') && S.noteLook === 'dust'));
+    S.floatRoom = !S.sideLit && (((S.view === 'keys' || (S.view === 'sheetkeys' && S.noteLook === 'none')) && S.darkFloat === 'galaxies') || ((S.view === 'keys' || S.view === 'sheetkeys') && S.noteLook === 'dust'));
     side.enabled = S.sideLit || S.floatRoom;
     side.material.uniforms.uRight.value = S.lightSide === 'right' ? 1 : 0; side.material.uniforms.uGamma.value = S.view === 'keys' ? SIDE_FADE.gamma.keys : SIDE_FADE.gamma.comb;
     side.material.uniforms.uDark.value = S.floatRoom ? 0 : S.sideDark; side.material.uniforms.uFrom.value.set(...sideFrom(S.sideLen)); S.floatT = t;
@@ -674,7 +674,7 @@ export function createStage(canvas) {
     if (S.view === 'keys') {
       renderer.getDrawingBufferSize(bufSize);
       const sideK = S.sideLit ? { right: S.lightSide === 'right', gamma: SIDE_FADE.gamma.keys, dark: S.sideDark, from: sideFrom(S.sideLen), w: bufSize.x, h: bufSize.y } : null;
-      S.keysView.render(t, camera, { effects: S.effects, motion: S.motion, live: live ? S.trail || [] : null, powder: atKeys(S.powder), flash: atKeys(S.flash), side: sideK, bgK: BACKGROUNDS[S.background] ?? 1, lens: KEYS_LENS[S.keysLens] ?? null }); 
+      S.keysView.render(t, camera, { effects: S.effects, motion: S.motion, live: live ? S.trail || [] : null, powder: atKeys(S.powder), flash: atKeys(S.flash), side: sideK, bgK: BACKGROUNDS[S.background] ?? 1, lens: KEYS_LENS[S.keysLens] ?? null, sideCam: S.keysLens === 'side' }); 
       if (S.darkFloat !== 'none' || S.noteLook === 'dust') { S.keysView.keyPoint(60, floatV).project(camera); S.floatAt = { lineY: floatV.y * 0.5 + 0.5, cam: camera, ky: 1 }; }   // (where the keys are, for what floats in the dark)
       composer.render();
       return;
@@ -890,6 +890,8 @@ export function createStage(canvas) {
     setSideLength(v) { const k = Number(v); S.sideLen = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : SIDE_LEN.def; },
     setDarkFloat(v) { S.darkFloat = FLOAT_KINDS.includes(v) ? v : FLOAT_OLD[v] || 'none'; },   // (the old Silk ribbon and Glass drops: float.js FLOAT_OLD)
     setFloatAmount(v) { const k = Number(v); S.floatAmount = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 0.5; },
+    // The size of Dust galaxy and Growing galaxy (0 .. 1, 0.5 by default: float.js FLOAT.galSize). No rebuild.
+    setGalaxySize(v) { const k = Number(v); S.galaxySize = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 0.5; },
     floatCount: () => (S.darkFloat !== 'none' ? floatCount : 0),
     // The hand pictures' powder and flash at a struck key: 0 (none) to 1 (2.4 times their usual strength, which is at
     // 0.4); 0.55 by default (AT_KEYS). With the flash at 0 a played key still glows softly in its hand's colour while it
@@ -933,9 +935,10 @@ export function createStage(canvas) {
     // music + hands" the floor under the keyboard; on a dark paper or marble the page itself (a light page keeps its
     // colour). The lights on the keys, hands, notes and paper stay as they are. No rebuild.
     setBackground(v) { S.background = Object.hasOwn(BACKGROUNDS, v) ? v : 'normal'; },
-    // The lens of "Keys + hands": 'normal' (30 degrees, the default) or 'wide' (KEYS_LENS: the camera closer, the near
-    // keys and the hands larger, with more depth). No rebuild.
-    setKeysLens(v) { S.keysLens = v === 'wide' ? 'wide' : 'normal'; },
+    // The camera of "Keys + hands": 'normal' (30 degrees, the default), 'wide' (KEYS_LENS: the camera closer, the near
+    // keys and the hands larger, with more depth) or 'side' (from the treble end along the keys, following the hands:
+    // keys.js SIDE_CAM). No rebuild.
+    setKeysLens(v) { S.keysLens = ['wide', 'side'].includes(v) ? v : 'normal'; },
     // The tall "Sheet music + hands" picture's space between the music and the keys: 'rise' (the default) or 'music'
     // (TALL_FILL). Rebuilds that picture.
     setTallFill(v) { const k = Object.hasOwn(TALL_FILL, v) ? v : 'rise'; if (k !== S.tallFill) { S.tallFill = k; if (S.view === 'sheetkeys') S.scene = null; } },

@@ -167,8 +167,9 @@ export function buildBeams({ dot }) {
   // the way from the line of light (lineY) up to riseY (just under the music near the picture, even when that lies
   // below the bottom of the music's part; paperY, that bottom, when not given)
   // powder, flash: the puff and the flash at a struck key, as multiples of their usual strength (the Look tab's sliders,
-  // stage.js; 1 by default, 0 none); bubbles: false with the notes as jellyfish (keys.js sheetJelly draws them instead)
-  function update(t, events, { aspect = 9 / 16, W = 1080, H = 1920, strength = 1, lineY = 0.1, paperY = 0.45, dark: darkK = 1, tone = null, ss = 0.01, fade: fadeK = 1, rise = [0.3, 0.8], riseY = null, powder: PM = 1, flash: FM = 1, bubbles: showBubbles = true } = {}) {
+  // stage.js; 1 by default, 0 none); bubbles: false with the notes as jellyfish (keys.js sheetJelly draws them instead);
+  // page: false with a blank page (no glow or sparkles at the notes)
+  function update(t, events, { aspect = 9 / 16, W = 1080, H = 1920, strength = 1, lineY = 0.1, paperY = 0.45, dark: darkK = 1, tone = null, ss = 0.01, fade: fadeK = 1, rise = [0.3, 0.8], riseY = null, powder: PM = 1, flash: FM = 1, bubbles: showBubbles = true, page: showPage = true } = {}) {
     // the darkness and the line of light take the paper's colour: a deep shade of it, and a pale glow of it
     if (tone && tone.join() !== toneKey) {
       toneKey = tone.join();
@@ -260,8 +261,8 @@ export function buildBeams({ dot }) {
           qcol[q * 3] = (ev.color.r * (1 - wht) + wht) * f; qcol[q * 3 + 1] = (ev.color.g * (1 - wht) + wht) * f; qcol[q * 3 + 2] = (ev.color.b * (1 - wht) + wht) * f; q++;
         }
       }
-      // at the same moment its note on the paper glows and sparkles
-      if (B) {
+      // at the same moment its note on the paper glows and sparkles (not on a blank page: page false, Notes "No notes")
+      if (B && showPage) {
         if (age < 0.6 && fi < flashes.length) {
           const f = flashes[fi++], k = age / 0.6; f.visible = true;
           const sz = (FLASH.size[0] + (FLASH.size[1] - FLASH.size[0]) * ev.vel) * ss * (0.7 + 1.1 * Math.sqrt(k)) / 1.8;
