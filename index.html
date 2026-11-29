@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src blob:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Piano studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="assets/css/studio.css?v=31">
+<link rel="stylesheet" href="assets/css/studio.css?v=32">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -95,7 +95,7 @@
         <button type="button" role="radio" data-v="left" aria-checked="true">From the left</button>
         <button type="button" role="radio" data-v="right" aria-checked="false">From the right</button>
       </div>
-      <p class="fine hands-only">Room light: the keys and hands as before, in a warm room light. Side light: one warm lamp low at one side and nothing else, so each finger is lit on one side and falls into shade on the other, with small shades in the creases, between the fingers and round the nails; the picture fades evenly into complete black away from the lamp. The flashes of the keys still show there as small lights, and "In the dark" below can fill it with mist, a river of the music just played, or gold flakes.</p>
+      <p class="fine hands-only">Room light: the keys and hands as before, in a warm room light. Side light: one warm lamp low at one side and nothing else, so each finger is lit on one side and falls into shade on the other, with small shades in the creases, between the fingers and round the nails; what the lamp lights (the paper, keys and hands) fades evenly into complete black away from it, while what gives light of its own (the lit notes, the balls of light, the notes or jellyfish and the keys' flashes) still shines in the dark, and "In the dark" below can fill it with mist, rising bubbles of water, a river of the music just played, or gold flakes.</p>
       <div class="hands-only" id="sidelook" hidden>
         <label class="slider"><span>Darkness of the far side <small>(left: no fade)</small></span><input type="range" id="sidedark" min="0" max="1" step="0.05" value="1"></label>
         <label class="slider"><span>Length of the fade <small>(left: short and steep)</small></span><input type="range" id="sidelen" min="0" max="1" step="0.05" value="0.5"></label>
@@ -105,20 +105,22 @@
         <div class="seg wrap" id="darkfloat" role="radiogroup" aria-label="In the dark">
           <button type="button" role="radio" data-v="none" aria-checked="true">Nothing</button>
           <button type="button" role="radio" data-v="mist" aria-checked="false">Rising mist</button>
+          <button type="button" role="radio" data-v="bubbles" aria-checked="false">Rising bubbles</button>
+          <button type="button" role="radio" data-v="mistbubbles" aria-checked="false">Mist with bubbles</button>
           <button type="button" role="radio" data-v="river" aria-checked="false">Music river</button>
           <button type="button" role="radio" data-v="flakes" aria-checked="false">Gold flakes</button>
         </div>
         <label class="slider" id="floatamountbox" hidden><span>Amount</span><input type="range" id="floatamount" min="0" max="1" step="0.05" value="0.5"></label>
-        <p class="fine">Rising mist: a slow, soft mist rising from behind the keys; it glows near the lamp, and each struck key lights the mist above it in its hand's colour; louder notes and chords send up stronger swells. Music river: the light of every note you play leaves its key as a stream of fine glowing powder, drifting away from the lamp into a slowly turning pool where both hands' colours swirl together, then sinks away after a few seconds: a melody leaves a thread, a chord a puff. Gold flakes: a slow swirl of tiny gold leaf, each flake flashing as it turns to the lamp. All of them move with the music.</p>
+        <p class="fine">Rising mist: a fine, pale haze hanging low over the keys and drifting slowly; it glows near the lamp, and each struck key lights the haze just above it in its hand's colour; louder notes and chords send up small swells. Rising bubbles: tiny bubbles of water, mostly minute, a few bigger, rising from round and behind the keys through the dark as in deep water, the bigger ones faster and wobblier; each catches the lamp in a thin bright rim and a glint, and the flashes of the keys in their hands' colours; each struck key lets a small stream of them go, more for louder notes and chords. Mist with bubbles: the two together, the bubbles rising through the mist. Music river: the light of every note you play leaves its key as a stream of fine glowing powder, flowing away from the lamp like ink in water into a slowly turning pool where both hands' colours swirl and marble together, then sinks away after a few seconds: a melody leaves a thread, a chord a puff. Gold flakes: a slow swirl of tiny gold leaf, each flake flashing as it turns to the lamp. All of them move with the music; Amount sets how much of it there is.</p>
       </div>
       <label class="check hands-only" id="keylinebox"><input type="checkbox" id="keyline" checked><span>Line above the keys<small>The thin glowing line along the back of the keys, where the notes come down to them. Side light never has it.</small></span></label>
-      <h2 class="hands-only keyshands-only">Notes</h2>
-      <div class="seg hands-only keyshands-only" id="notelook" role="radiogroup" aria-label="Notes">
+      <h2 class="hands-only">Notes</h2>
+      <div class="seg hands-only" id="notelook" role="radiogroup" aria-label="Notes">
         <button type="button" role="radio" data-v="bars" aria-checked="true">Light bars</button>
         <button type="button" role="radio" data-v="jelly" aria-checked="false">Jellyfish falling</button>
         <button type="button" role="radio" data-v="rise" aria-checked="false">Jellyfish rising</button>
       </div>
-      <p class="fine hands-only keyshands-only">Light bars: each note a bar of light falling onto its key. Jellyfish falling: each note a glowing deep-sea jellyfish swimming down to its key, its bell reaching the key as the note sounds and flashing into it, its fine tentacles trailing behind for as long as the note lasts, with faint plankton drifting in the dark round them. Jellyfish rising: each jellyfish is born at its key as the note sounds and swims up, bell on top, in gentle surges; while the note is held its tentacles still reach down to the key, and when it ends they let go and trail after it.</p>
+      <p class="fine hands-only">Light bars: in "Keys + hands" each note a bar of light falling onto its key; in "Sheet music + hands" the glass bubbles rising from the keys, as before. Jellyfish falling: each note a glowing deep-sea jellyfish swimming down to its key (in "Sheet music + hands" from its note on the page), its bell reaching the key as the note sounds and flashing into it; while the note is held it rests on the key as a soft, slowly pulsing glow, its tentacles drawn in. Faint plankton drifts round them. Jellyfish rising: each jellyfish is born at its key as the note sounds and swims up, bell on top, pulsing slowly as a real one does; while the note is held its tentacles still reach down to the key, and when it ends they let go and trail after it. In "Sheet music + hands" they fade away well below the music.</p>
       <h2 class="hands-only">Piano position</h2>
       <div class="seg hands-only" id="pianopos" role="radiogroup" aria-label="Piano position">
         <button type="button" role="radio" data-v="lower" aria-checked="true">Lower</button>
@@ -149,6 +151,18 @@
         <button type="button" role="radio" data-v="piece" aria-checked="false">The piece's keys (closer)</button>
       </div>
       <p class="fine comb-only">In the wide picture the keyboard stays still along the bottom; in the tall picture it is shown larger and glides along with the hands. As each ball lands on its note, light falls from the note to the key the hand strikes, and the key flashes and throws up powder.</p>
+      <h2 class="kh-only">Lens</h2>
+      <div class="seg kh-only" id="keyslens" role="radiogroup" aria-label="Lens">
+        <button type="button" role="radio" data-v="normal" aria-checked="true">Normal</button>
+        <button type="button" role="radio" data-v="wide" aria-checked="false">Wide</button>
+      </div>
+      <p class="fine kh-only">Wide: the camera comes closer with a wider lens, so the keys and the wall of falling notes have more depth, the far ends of the keyboard leaning away. Normal is the flatter look of a long lens.</p>
+      <h2 class="comb-only">Tall picture (phone, Shorts)</h2>
+      <div class="seg comb-only" id="tallfill" role="radiogroup" aria-label="Tall picture">
+        <button type="button" role="radio" data-v="rise" aria-checked="true">Room for the bubbles</button>
+        <button type="button" role="radio" data-v="music" aria-checked="false">Larger music</button>
+      </div>
+      <p class="fine comb-only">How the tall picture uses the space between the music and the keys. Room for the bubbles: as before, the glass bubbles rise through open paper. Larger music: the sheet music is shown about a quarter larger and reaches down toward the keys, easier to read on a phone; the bubbles rise a shorter way. With a dark background the open space turns dark too. The wide picture is not changed.</p>
       <h2 class="sheet-only">Look of the sheet music</h2>
       <div class="seg sheet-only" id="looks" role="radiogroup" aria-label="Look of the sheet music">
         <button type="button" role="radio" data-v="paper" aria-checked="true">Soft paper</button>
@@ -174,10 +188,19 @@
       <h2 class="paper-only">Paper or marble</h2>
       <div class="swatches papers paper-only" id="papers" role="radiogroup" aria-label="Paper or marble"></div>
       <p class="fine paper-only" id="paper-desc"></p>
+      <h2 class="bg-only">Background</h2>
+      <div class="seg wrap bg-only" id="background" role="radiogroup" aria-label="Background">
+        <button type="button" role="radio" data-v="normal" aria-checked="true">As designed</button>
+        <button type="button" role="radio" data-v="dark" aria-checked="false">Dark</button>
+        <button type="button" role="radio" data-v="darker" aria-checked="false">Darker</button>
+        <button type="button" role="radio" data-v="black" aria-checked="false">Pitch black</button>
+      </div>
+      <p class="fine bg-only">Darkens what lies behind: the wall behind the falling notes in "Keys + hands", the floor under the keys in "Sheet music + hands", and the page itself on a dark paper or marble (a light paper keeps its colour, so its ink still reads). Pitch black leaves only black behind. The light on the keys, hands and notes stays as it is.</p>
       <h2 class="paper-only">Notes made of</h2>
       <div class="swatches finishes paper-only" id="finishes" role="radiogroup" aria-label="Notes made of"></div>
       <p class="fine paper-only" id="finish-desc"></p>
       <label class="check paper-only" id="darknotes-line" hidden><input type="checkbox" id="darknotes"><span>Dark notes that light up<small>For dark paper and marble: the notes are printed dark, quiet on the dark page, their shapes caught by the lamp's soft sheen. Each one lights up in its hand's colour the moment it is played, and stays lit.</small></span></label>
+      <label class="check paper-only" id="paletitle-line" hidden><input type="checkbox" id="paletitle"><span>Keep the title pale<small>With dark notes: the 3D title, the composer's name and the channel's name stay in the dark paper's pale lettering, while the notes and signs go dark.</small></span></label>
       <label class="check paper-only"><input type="checkbox" id="appear"><span>Notes appear as they are played<small>Nothing is printed ahead: each note is written on the page the moment it is played (as its key is pressed, or as its ball lands), so the music appears from left to right. The staves, clefs and bar lines stay in place.</small></span></label>
       <label class="slider paper-only"><span>Shine of the notes <small>(left: quiet)</small></span><input type="range" id="shine" min="0" max="1" step="0.05" value="0.5"></label>
       <p class="fine paper-only">How brightly the notes catch the balls of light as they come near, like polished metal.</p>
@@ -325,6 +348,6 @@
   </aside>
 </main>
 <footer class="credits">Grand piano recordings: Salamander Grand Piano by Alexander Holm (CC BY 3.0). Electric pianos and harpsichord: FluidR3 GM by Frank Wen. Music symbols converted from Bravura by Steinberg Media Technologies, and lettering converted from Libre Baskerville by Pablo Impallari and Rodrigo Fuenzalida, both under the <a href="assets/glyphs/OFL.txt">SIL Open Font License 1.1</a> (<a href="assets/glyphs/CREDITS.txt">details</a>).</footer>
-<script type="module" src="assets/js/studio.js?v=204"></script>
+<script type="module" src="assets/js/studio.js?v=208"></script>
 </body>
 </html>

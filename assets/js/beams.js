@@ -167,8 +167,8 @@ export function buildBeams({ dot }) {
   // the way from the line of light (lineY) up to riseY (just under the music near the picture, even when that lies
   // below the bottom of the music's part; paperY, that bottom, when not given)
   // powder, flash: the puff and the flash at a struck key, as multiples of their usual strength (the Look tab's sliders,
-  // stage.js; 1 by default, 0 none)
-  function update(t, events, { aspect = 9 / 16, W = 1080, H = 1920, strength = 1, lineY = 0.1, paperY = 0.45, dark: darkK = 1, tone = null, ss = 0.01, fade: fadeK = 1, rise = [0.3, 0.8], riseY = null, powder: PM = 1, flash: FM = 1 } = {}) {
+  // stage.js; 1 by default, 0 none); bubbles: false with the notes as jellyfish (keys.js sheetJelly draws them instead)
+  function update(t, events, { aspect = 9 / 16, W = 1080, H = 1920, strength = 1, lineY = 0.1, paperY = 0.45, dark: darkK = 1, tone = null, ss = 0.01, fade: fadeK = 1, rise = [0.3, 0.8], riseY = null, powder: PM = 1, flash: FM = 1, bubbles: showBubbles = true } = {}) {
     // the darkness and the line of light take the paper's colour: a deep shade of it, and a pale glow of it
     if (tone && tone.join() !== toneKey) {
       toneKey = tone.join();
@@ -207,7 +207,7 @@ export function buildBeams({ dot }) {
       // the bubble: rises straight up from its key, slowly, and fades away below the music
       const top = (fadeB - lineY) * H + 4 * w0;
       const s0 = Math.max(0, sT), s1 = Math.min(top, sH);
-      if (s1 > s0 && bi < POOL) {
+      if (showBubbles && s1 > s0 && bi < POOL) {
         const m = bubbles[bi++]; m.visible = true;
         const grow = 1 + 0.35 * ((s0 + s1) / 2) / top, w = w0 * grow, pad = w * 2.6 + 6;
         const p = m.geometry.attributes.position.array, l = m.geometry.attributes.aL.array;
@@ -288,5 +288,5 @@ export function buildBeams({ dot }) {
     puff.visible = q > 0; qg.setDrawRange(0, Math.max(1, q));
     qg.attributes.position.needsUpdate = true; qg.attributes.color.needsUpdate = true;
   }
-  return { scene, cam, update, SPEED, LIFE, debug };
+  return { scene, cam, update, SPEED, LIFE, debug, shade: dark };
 }

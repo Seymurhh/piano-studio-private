@@ -158,3 +158,5 @@ select.pick { width: auto; max-width: 100%; color: var(--ink); border-color: col
 body:not(.keysview) .hands-only { display: none; }
 body:not(.combview) .comb-only { display: none; }
 body.combview .keyshands-only { display: none; }   /* (only in Keys + hands) */
+body:not(.khview) .kh-only { display: none; }
+body:not(.bgview) .bg-only { display: none; }

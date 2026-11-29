@@ -1,14 +1,22 @@
 // "In the dark" (the Look tab's choice with Side light in the hand pictures): something living in the side away from the
 // lamp. Nothing is cut out or masked: what is there is seen by the light that reaches it, and fades into the dark as that
 // light falls off. Three choices:
-//   mist    "Rising mist": a slow, soft medium (smoke, mist, ink in water) rising from behind the keys and thinning out
-//           with height; it glows where the lamp still reaches, carries the light of the glowing notes and lit keys round
-//           it, and each key's burst lights the mist above that key in the hand's colour, spreading up through it; the
-//           louder onsets and chords send up slow swells of it.
+//   mist    "Rising mist": a fine, pale, luminous haze hanging low over the keys and drifting slowly (thinning out fast
+//           with height, never climbing the picture); it glows where the lamp still reaches, carries the light of the
+//           glowing notes and lit keys round it, and each key's burst lights the haze just above that key in the hand's
+//           colour; the louder onsets and chords send up small, slow swells of it.
 //   river   "Music river": the music just played flows into the dark: each note lets its light go from its key as a
 //           stream of fine powder and soft ink in its hand's colour, drifting away from the lamp, rising and curling
 //           into a slowly turning pool in the dark side where both hands' colours meet and marble, then dimming and
-//           sinking away after 8-15 s (a melody leaves a thread, a chord a puff, a fast run a braid).
+//           sinking away after 8-15 s (a melody leaves a thread, a chord a puff, a fast run a braid). It is drawn as a
+//           fluid: the grains are drawn out along the flow into continuous wisps and marbled veils, like ink in water.
+// Amount: 0 nothing (mist and river), then evenly more to the eye up to rich at 1.
+//   bubbles "Rising bubbles": tiny bubbles of water rising from round and behind the keys through the dark, as in deep
+//           water: mostly minute specks, some small, a rare slightly bigger one; the small ones slow, the bigger ones
+//           faster and wobblier (a gentle zigzag, a slight drift); each a thin bright rim and a glint on the lamp's side
+//           round a nearly clear middle, catching the keys' bursts in their hands' colours; each struck key lets a
+//           small stream of them go above it (more for louder notes and chords).
+//   mistbubbles "Mist with bubbles": the two together, the bubbles rising through the mist.
 //   flakes  "Gold flakes": a slow swirl of many tiny flakes of gold leaf and mica, tumbling; each flashes briefly as it
 //           turns toward the lamp, denser and faster with the music's loudness.
 //
@@ -20,7 +28,7 @@
 // carried from frame to frame) and a video export, which draws its frames out of order, shows what playback shows.
 import * as THREE from '../vendor/three.min.js?v=7';
 
-export const FLOAT_KINDS = ['none', 'mist', 'river', 'flakes'];
+export const FLOAT_KINDS = ['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'flakes'];
 // the choices that are gone (Silk ribbon, Glass drops) and what an old save of them becomes
 export const FLOAT_OLD = { ribbon: 'river', drops: 'mist', smoke: 'mist', marble: 'river', pour: 'river', swirl: 'river' };
 
@@ -34,14 +42,23 @@ export const FLOAT_OLD = { ribbon: 'river', drops: 'mist', smoke: 'mist', marble
 // picture's own light (scene) and the bursts (burst), and its gain; strength: [no fade, complete black] (the less dark
 // the far side, the less of it). river: life, how long a grain lives at most (s); per note, how many grains [at the
 // softest, at the loudest]; pool: where the pool turns (share of the width from the lamp's edge per shape, and of the
-// height between the keys and the top) and its radius (picture heights, at amount 0 and 1); gain per picture.
+// height between the keys and the top) and its radius (picture heights, at amount 0 and 1); gain per picture; res, the
+// fluid's own picture's height (px, at most), fieldRes, its flow's; step, how far each of the flow's taps reaches (share
+// of the height); fine, the sharp grains on top; amount, its light (k a^pow); lmax, the light it is softly limited to
+// [at amount 0, at 1]; busy, how busy passages are evened out (notes a second within win s, against ref; pow; min, the
+// fewest grains kept). mist amount: its light (k a^pow), how high it hangs (hs: share of the space above the keys, [at
+// 0, at 1]) and how many threads rise from it (wisps).
 export const FLOAT = {
   fov: 30, region: { keys: { wide: [0.64, 0.975], tall: [0.56, 0.975] }, comb: { wide: [0.74, 0.985], tall: [0.66, 0.985] }, gap: 0.07, top: 0.95 },
   lamp: { dir: [-1, 0.3, 0.42], color: '#ffd8b0' },
   gain: { keys: 1.25, comb: 0.9 },
   reach: { a0: [0.45, 1.0], a1: [0.08, 0.95], comb: 0.1 }, base: [0.0, 0.07], protect: { keys: [0.05, 0.3], comb: [0.95, 1.4] },
-  mist: { res: 600, keys: { lamp: 0.16, scene: 0.9, burst: 1.6, gain: 1 }, comb: { lamp: 0.12, scene: 0.35, burst: 1.2, gain: 0.8 }, strength: [0.5, 1] },
-  river: { life: 15, grains: [16, 44], pool: { u: { wide: 0.8, tall: 0.74 }, h: 0.5, r: [0.12, 0.22] }, gain: { keys: 3.5, comb: 2.5 } },
+  mist: { res: 600, keys: { lamp: 0.16, scene: 0.9, burst: 1.6, gain: 1 }, comb: { lamp: 0.12, scene: 0.35, burst: 1.2, gain: 0.8 }, strength: [0.5, 1],
+    amount: { k: 1.75, pow: 0.9, hs: [0.08, 0.16], wisps: 3 } },
+  river: { life: 15, grains: [24, 60], pool: { u: { wide: 0.8, tall: 0.74 }, h: 0.44, r: [0.12, 0.22] }, gain: { keys: 3.5, comb: 2.5 },
+    res: 420, fieldRes: 96, step: 0.0048, fine: 0.6, amount: { k: 2.7, pow: 0.85 }, lmax: [0.25, 0.55],
+    busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
+  bubbles: { slots: 2400, gain: { keys: 1.6, comb: 1.1 }, perNote: [3, 16], busy: { win: 3, ref: 3, pow: 0.7, min: 0.25 }, lampFloor: 0.1 },
   flakes: { max: 5000, min: 1600, depth: 11, glint: 130, phase: [0.045, 0.16] },
 };
 
@@ -121,29 +138,30 @@ vec2 curl(vec2 p, float ph) {
   return vec2(n1 - n2, n4 - n3) / (2.0 * e);
 }`;
 
-// ---- the rising mist: a medium in the air, rising from behind the keys and thinning out with height, seen only by the
-// light it scatters: the lamp's (falling off across the picture as the picture's own light does), the picture's own
-// light round it (tLight: the faded picture, small and blurred: the glowing notes, the lit keys and hands, a burst),
-// and each key's burst as a coloured glow spreading up through the mist above its key. Nothing is masked: where no
-// light reaches it, it is not seen. P: the place from the lamp's edge (x, picture heights) and up (y).
+// ---- the rising mist: a fine, luminous haze hanging low over the keys and drifting (rising only a little, thinning
+// out fast with height), seen only by the light it scatters: the lamp's (falling off across the picture as the
+// picture's own light does), the picture's own light round it (tLight: the faded picture, small and blurred: the glowing
+// notes, the lit keys and hands, a burst), and each key's burst as a coloured glow in the haze just above its key.
+// Nothing is masked: where no light reaches it, it is not seen. P: the place from the lamp's edge (x, picture heights)
+// and up (y). uHs: how high it hangs (share of the space above the keys); uWisps: how many fine threads rise from it.
 const MIST_FRAG = `${COMMON}${NOISE}${FLOW}
 uniform sampler2D tLight; uniform vec2 uLightPx;
-uniform float uT, uPh, uPulse, uDrive, uAmt, uStr, uRise, uLampK, uSceneK, uBurstK; uniform vec4 uBeat[6];
+uniform float uT, uPh, uPulse, uDrive, uAmt, uStr, uRise, uHs, uWisps, uLampK, uSceneK, uBurstK; uniform vec4 uBeat[6];
 varying vec2 vUv;
 // a wisp of it: a few thin sheets, close together low down, drifting apart, folding and thinning as they rise
 float wisp(vec2 p, float x0, float seed, float h) {
   float y = p.y - uRise;
   float sway = (0.02 + 0.05 * h) * h * snoise(vec2(seed, 0.9 * y));
   float x = p.x - x0 - sway;
-  float sig = 0.006 + 0.04 * h + 0.05 * h * h;
+  float sig = 0.004 + 0.03 * h + 0.05 * h * h;
   float F = x / sig, d = 0.0;
   for (int j = 0; j < 3; j++) {
     float fj = float(j), c = -1.0 + fj + (0.25 + 0.6 * h) * snoise(vec2(seed * 3.0 + fj * 5.3, 2.2 * y));
-    float along = mix(1.0, smoothstep(-0.35, 0.45, snoise(vec2(seed * 1.7 + fj * 3.1, 3.2 * y))), smoothstep(0.0, 0.25, h));
-    float th = 0.22 + 0.12 * h;
+    float along = mix(1.0, smoothstep(-0.35, 0.45, snoise(vec2(seed * 1.7 + fj * 3.1, 3.2 * y))), smoothstep(0.0, 0.15, h));
+    float th = 0.2 + 0.1 * h;
     d += (0.55 + 0.45 * sin(seed + fj * 2.1)) * along * exp(-(F - c) * (F - c) / (th * th));
   }
-  return (d + 0.25 * exp(-F * F / 5.0)) / (1.0 + 2.0 * h);
+  return d / (1.0 + 2.0 * h);
 }
 vec3 lightTap(vec2 uv) { return texture2D(tLight, clamp(uv, vec2(0.002), vec2(0.998))).rgb; }
 void main() {
@@ -152,54 +170,61 @@ void main() {
   if (y < -0.03) { gl_FragColor = vec4(0.0); return; }
   vec2 P = vec2(lampU(uv) * uAspect, uv.y);
   float h = max(y, 0.0) / max(0.95 - uLineY, 0.1);
-  // the body: a soft, slowly rolling medium, rising, thinning with height (no top: it simply runs out)
-  vec2 q = vec2(P.x * 1.5, (P.y - uRise) * 1.9);
+  // how high it hangs: thinning fast with height, and gone well before the top (it never climbs the picture)
+  float env = exp(-h / uHs) * (1.0 - smoothstep(2.2 * uHs, 4.0 * uHs, h)) * smoothstep(-0.03, 0.015, y);
+  if (env < 0.002) { gl_FragColor = vec4(0.0); return; }
+  // the body: soft layers lying along the keys (stretched sideways), drifting slowly away from the lamp, and fine
+  // bright veils where the layers fold (the ridges of the noise): a luminous haze, not a fog
+  vec2 q = vec2(P.x * 1.1 - 0.012 * uT - 0.04 * uPh, (P.y - uRise) * 3.4);
   vec2 wq = vec2(fbm3(q * 0.7 + vec2(0.0, 0.06 * uPh)), fbm3(q * 0.7 + vec2(3.7, -0.05 * uPh)));
-  float n = fbm(q + 1.5 * wq + vec2(0.03 * uPh, 0.0));
-  float body = smoothstep(-0.45, 0.75, n) * exp(-2.0 * h);
-  // wisps, carried along a turning flow the more the higher they have risen
+  float n = fbm(q + 1.4 * wq + vec2(0.03 * uPh, 0.0));
+  float body = smoothstep(-0.35, 0.8, n);
+  float veil = pow(smoothstep(0.62, 1.0, 1.0 - abs(n - 0.12)), 2.0) * smoothstep(-0.25, 0.45, snoise(q * vec2(0.9, 0.6) + vec2(5.2, 0.02 * uPh)));   // (broken into arcs: no closed rings)
+  // a few fine threads rising from it, carried along a turning flow the more the higher they have risen
   vec2 p = P;
   float k = (0.0015 + 0.014 * h * h) * (0.85 + 0.3 * uDrive + 0.2 * uPulse);
   for (int i = 0; i < 3; i++) p -= 1.6 * k * curl(vec2(p.x * 2.4, (p.y - 0.6 * uRise) * 2.4), uPh);
-  float wsum = 0.0, nw = 2.0 + floor(uAmt * 2.99);
-  for (int i = 0; i < 5; i++) {
-    if (float(i) >= nw) break;
+  float wsum = 0.0;
+  for (int i = 0; i < 4; i++) {
+    if (float(i) >= uWisps) break;
     float fi = float(i), x0 = uAspect * (0.12 + 0.86 * fract(0.618 * fi + 0.31)) + 0.05 * sin(0.013 * uT + fi * 2.0);
-    wsum += wisp(p, x0, 3.7 * fi + 1.3, h);
+    wsum += wisp(p, x0, 3.7 * fi + 1.3, h) * clamp(uWisps - fi, 0.0, 1.0);
   }
-  wsum *= smoothstep(0.0, 0.02, h) * (1.0 - smoothstep(0.6, 1.1, h));
-  // up-wellings: each louder onset or chord sends up a slow swell of mist above its keys
+  wsum *= smoothstep(0.0, 0.02, h) * exp(-h / (1.4 * uHs)) * (1.0 - smoothstep(2.5 * uHs, 4.0 * uHs, h));
+  // up-wellings: each louder onset or chord sends up a small, slow swell of haze just above its keys
   float up = 0.0;
   for (int i = 0; i < 6; i++) {
     if (uBeat[i].y <= 0.0) continue;
     float a = uBeat[i].x;
-    vec2 c = vec2(uBeat[i].z * uAspect + 0.03 * sin(a * 0.9 + float(i)), uLineY + 0.09 * pow(a, 0.8));
-    float r = 0.04 + 0.05 * a;
-    vec2 d = (P - c) / vec2(r * 1.3, r);
-    up += uBeat[i].y * exp(-a / 2.8) * smoothstep(0.0, 0.4, a) * exp(-dot(d, d)) * (0.55 + 0.45 * smoothstep(-0.4, 0.6, n));
+    vec2 c = vec2(uBeat[i].z * uAspect + 0.02 * sin(a * 0.9 + float(i)), uLineY + 0.012 + 0.045 * pow(a, 0.8));
+    float r = 0.03 + 0.03 * a;
+    vec2 d = (P - c) / vec2(r * 1.5, r);
+    up += uBeat[i].y * exp(-a / 2.2) * smoothstep(0.0, 0.35, a) * exp(-dot(d, d)) * (0.5 + 0.5 * smoothstep(-0.4, 0.6, n));
   }
-  float D = ((0.35 + 0.4 * uAmt) * body + 0.55 * wsum + 0.9 * up) * smoothstep(-0.03, 0.02, y);
-  // the light it scatters
+  float D = env * (0.3 * body + 0.75 * veil) + 0.5 * wsum + 0.45 * up;
+  // the light it scatters: the lamp's, pale (fine droplets scatter it nearly white), thinning upward as the lamp is low
   float e = 1.0 - smoothstep(uFrom.x, uFrom.y, lampU(uv)); e = 1.0 - uDark * (1.0 - e);
-  vec3 L = uLampCol * pow(e, 1.7) * exp(-2.2 * h) * uLampK;   // (the lamp is low at the side: its light thins upward too)
+  vec3 lampC = mix(uLampCol, vec3(1.0, 0.97, 0.93), 0.65);
+  vec3 L = lampC * pow(e, 1.5) * exp(-1.5 * h) * uLampK;
   vec2 o1 = vec2(0.05 / uAspect, 0.05), o2 = vec2(0.12 / uAspect, 0.12);
   vec3 sc = 0.2 * lightTap(uv) + 0.1 * (lightTap(uv + vec2(o1.x, 0.0)) + lightTap(uv - vec2(o1.x, 0.0)) + lightTap(uv + vec2(0.0, o1.y)) + lightTap(uv - vec2(0.0, o1.y)))
           + 0.1 * (lightTap(uv + o2) + lightTap(uv - o2) + lightTap(uv + vec2(o2.x, -o2.y)) + lightTap(uv + vec2(-o2.x, o2.y)));
-  L += sc * uSceneK;
-  // the bursts: light in the hand's colour, rising and spreading through the mist above the key as it dies away
+  float sl = dot(sc, vec3(0.3, 0.5, 0.2));
+  L += mix(sc, vec3(sl), 0.3) * uSceneK;   // (a little paler than what lights it: a haze, not a coloured fog)
+  // the bursts: light in the hand's colour, glowing and spreading through the haze just above the key as it dies away
   vec3 Lb = vec3(0.0);
   for (int i = 0; i < 5; i++) {
     if (uFl[i].w <= 0.0) continue;
     float w = uFl[i].w, s = 1.0 - min(w, 1.0);
-    vec2 F = vec2(lampU(uFl[i].xy) * uAspect, uFl[i].y), c = F + vec2(0.0, 0.05 + 0.16 * s);
-    float r = 0.06 + 0.14 * s;
-    vec2 d = (P - c) / vec2(r, r * 1.4);
-    Lb += uFlC[i] * w * exp(-dot(d, d)) * uBurstK;
+    vec2 F = vec2(lampU(uFl[i].xy) * uAspect, uFl[i].y), c = F + vec2(0.0, 0.035 + 0.08 * s);
+    float r = 0.05 + 0.1 * s;
+    vec2 d = (P - c) / vec2(r * 1.2, r);
+    Lb += mix(uFlC[i], vec3(1.0), 0.15) * w * exp(-dot(d, d)) * uBurstK;
   }
   L += Lb / (1.0 + 0.45 * dot(Lb, vec3(0.3, 0.5, 0.2)));   // (several bursts together: softly limited, never blown out)
-  vec3 col = D * L * (0.85 + 0.35 * uPulse);
-  col /= 1.0 + 0.35 * dot(col, vec3(0.3, 0.5, 0.2));
-  gl_FragColor = vec4(col, min(0.25, 0.2 * D) * e) * uStr;
+  vec3 col = D * L * (0.85 + 0.3 * uPulse) * uStr;
+  col /= 1.0 + 0.3 * dot(col, vec3(0.3, 0.5, 0.2));
+  gl_FragColor = vec4(col, 0.0);   // (light only: no veil darkening what is behind it)
 }`;
 // the picture's own light, small: the faded picture averaged over 8 x 8 pixels
 const LIGHT_FRAG = `${COMMON}
@@ -227,23 +252,29 @@ void main() {
 // its hand's colour; the stream drifts away from the lamp, rising and curling (an approach spiralling in toward the pool:
 // long, low arcs from far keys), into a slowly turning pool in the dark side where the two hands' colours meet and marble,
 // then dims and sinks away after 8-15 s. Each grain's place is a function of its age (t - when it left the key) alone.
+// It is drawn as a fluid: the grains are first laid as soft specks into a smaller picture of their own (uMode 0), which
+// is then drawn out along the flow (RIVER_FIELD: the pool's turning, the pull in toward it, the rise off the keys and a
+// slowly changing curl) twice over (RIVER_LIC), so they run together into continuous wisps and marbled veils, as ink
+// does in water; laid over the picture with a soft glow (RIVER_LAY); and a few of the finest grains are drawn sharp
+// on top (uMode 1), a fine glitter in the ink.
 // aE: when it leaves (s), pitch, hand (0 right, 1 left), velocity; aS: its own seeds (x, y, z) and its note's (w).
 const RIVER_VERT = `${COMMON}${NOISE}
 attribute vec4 aE, aS;
-uniform float uT, uKick, uPulse, uAmt, uPx, uPoolR, uLife, uRGain; uniform vec2 uPool; uniform vec4 uKeyU[32]; uniform vec3 uHandC[2];
+uniform float uT, uKick, uPulse, uAmt, uPx, uPoolR, uLife, uRGain, uMode; uniform vec2 uPool; uniform vec4 uKeyU[32]; uniform vec3 uHandC[2];
 varying vec3 vCol; varying float vSoft;
 void main() {
   float a = uT - aE.x;
   int pi = int(aE.y + 0.5);
   float ku = uKeyU[pi / 4][pi - 4 * (pi / 4)];
   float life = uLife * (0.55 + 0.45 * fract(aS.w * 7.13 + aS.y * 0.3));
-  bool off = a < 0.0 || a > life || aS.z > 0.35 + 0.65 * uAmt || ku < -0.5;
+  bool soft = aS.x < 0.2;
+  bool off = a < 0.0 || a > life || aS.z > 0.25 + 0.75 * uAmt || ku < -0.5 || (uMode > 0.5 && (soft || aS.y > 0.3 || fract(aS.x * 13.7) > 0.5));
   vec2 S = vec2(ku * uAspect, uLineY + 0.012), C = uPool, d0 = S - C;
   float r0 = length(d0), th0 = atan(d0.y, d0.x);
   // the approach: in about 2-4 s (further from far keys), sweeping clockwise up over the near side into the pool
   float T1 = 1.8 + 2.4 * clamp(r0 / 1.3, 0.0, 1.0) + 0.9 * fract(aS.w * 3.1);
   float k = 1.0 - pow(1.0 - clamp(a / T1, 0.0, 1.0), 2.0);
-  float rp = uPoolR * (0.12 + 0.88 * fract(aS.w * 5.7 + 0.08 * aS.x));
+  float rp = uPoolR * (0.05 + 0.95 * fract(aS.w * 5.7 + 0.08 * aS.x));
   float r = mix(r0, rp, k) * (1.0 - 0.3 * smoothstep(T1, life, a));
   float sweep = 1.5 + 0.7 * fract(aS.w * 2.3);
   float om = (0.3 + 0.25 * fract(aS.w * 9.1)) / (0.35 + 4.0 * r);           // (the pool turns faster within)
@@ -254,7 +285,7 @@ void main() {
   // the stream's own wandering (shared by the note's grains: a thread), and each grain's spread about it (wider with age)
   float wa = a * 0.3;
   p += (0.008 + 0.018 * min(a / 4.0, 1.0)) * vec2(snoise(vec2(aS.w * 40.0, wa)), snoise(vec2(aS.w * 40.0 + 17.0, wa)));
-  p += (0.0015 + 0.006 * min(a / 5.0, 1.0)) * vec2(snoise(vec2(aS.x * 60.0, a * 0.5)), snoise(vec2(aS.y * 60.0, a * 0.5)));
+  p += (0.002 + 0.012 * min(a / 5.0, 1.0)) * vec2(snoise(vec2(aS.x * 60.0, a * 0.5)), snoise(vec2(aS.y * 60.0, a * 0.5)));
   // the end: sinking away, toward the bottom
   float ts = life - 4.0;
   p.y -= 0.012 * max(a - ts, 0.0) * max(a - ts, 0.0);
@@ -262,11 +293,12 @@ void main() {
   I *= smoothstep(uLineY - 0.01, uLineY + 0.03, p.y) * (0.8 + 0.4 * uPulse);
   vec3 hc = uHandC[int(aE.z + 0.5)];
   vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7)) * I * uRGain;
-  // most are fine grains of light; one in six a soft, wide puff of coloured ink
-  vSoft = aS.x < 0.16 ? 1.0 : 0.0;
-  float px = vSoft > 0.5 ? (14.0 + 22.0 * aS.y) * (0.7 + 0.5 * min(a / 6.0, 1.0)) : 2.2 + 2.8 * aS.y * aS.y;
+  // in the fluid: a soft speck for each grain, and one in five a wide, faint puff of coloured ink (widening with age);
+  // on top: the finest grains, sharp and faint
+  vSoft = soft ? 1.0 : 0.0;
+  float px = uMode < 0.5 ? (soft ? (22.0 + 30.0 * aS.y) * (0.7 + 0.6 * min(a / 6.0, 1.0)) : 6.0 + 5.0 * aS.y) : 1.6 + 1.6 * aS.y;
   px *= uPx;
-  if (vSoft > 0.5) vCol *= 0.06; else if (px < 1.6) { vCol *= px * px / 2.56; px = 1.6; }
+  if (soft) vCol *= 0.1; else if (px < 1.6) { vCol *= px * px / 2.56; px = 1.6; }
   gl_PointSize = off ? 0.0 : px;
   vec2 uv = vec2(p.x / uAspect, p.y);
   if (uRight > 0.5) uv.x = 1.0 - uv.x;
@@ -279,6 +311,138 @@ void main() {
   if (d2 > 1.0) discard;
   float g = vSoft > 0.5 ? exp(-d2 * 2.5) * (1.0 - d2) : exp(-d2 * 3.0) * (1.0 - d2);
   gl_FragColor = vec4(vCol * g, 0.0);
+}`;
+// the flow the ink is drawn out along (a small picture of directions, in the picture's own measure): round the pool
+// (clockwise, as the grains turn), drawn in toward it from further off, rising off the keys, and a slowly changing curl
+// that folds it into marbling
+const RIVER_FIELD = `${COMMON}${NOISE}${FLOW}
+uniform vec2 uPool; uniform float uPoolR, uPh; varying vec2 vUv;
+void main() {
+  vec2 P = vec2(lampU(vUv) * uAspect, vUv.y);
+  vec2 d = P - uPool; d.y /= 0.8;   // (the pool a little flattened)
+  float r = max(length(d), 1e-4), R = uPoolR;
+  vec2 v = vec2(d.y, -d.x) / r * (0.3 + 0.7 * smoothstep(0.0, 0.4 * R, r));
+  v -= d / r * 0.45 * smoothstep(0.5 * R, 1.8 * R, r);
+  v += (0.3 + 0.25 * exp(-r / R)) * curl(P * 2.6, uPh);   // (folding it, most in the pool: marbling, not rings)
+  v = mix(v, vec2(0.35, 1.0), 0.7 * exp(-max(P.y - uLineY, 0.0) / 0.05));   // (rising off the keys)
+  float m = length(v);
+  v = v / max(m, 1e-4) * clamp(m, 0.35, 1.0);
+  gl_FragColor = vec4(v.x / uAspect * (uRight > 0.5 ? -1.0 : 1.0), v.y, 0.0, 1.0);
+}`;
+// drawn out along the flow: an average along the stream line through each point, both ways (a line integral convolution)
+const RIVER_LIC = `
+uniform sampler2D tSrc, tField; uniform float uStep, uSeed; varying vec2 vUv;
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec3 acc = texture2D(tSrc, vUv).rgb; float ws = 1.0;
+  // (each point's first step a different share of a step: no beads along the lines, just a fine grain)
+  float j = ign(gl_FragCoord.xy + uSeed);
+  vec2 pf = vUv + texture2D(tField, vUv).xy * uStep * (j - 1.0), pb = vUv - texture2D(tField, vUv).xy * uStep * (j - 1.0);
+  for (int i = 1; i <= 11; i++) {
+    float w = exp(-float(i * i) / 50.0);
+    pf += texture2D(tField, pf).xy * uStep; pb -= texture2D(tField, pb).xy * uStep;
+    acc += (texture2D(tSrc, pf).rgb + texture2D(tSrc, pb).rgb) * w; ws += 2.0 * w;
+  }
+  gl_FragColor = vec4(acc / ws, 1.0);
+}`;
+// laid over the picture: the ink, a soft glow round it, softly limited (never blown out), a dither of one 8-bit level
+const RIVER_LAY = `${COMMON}
+uniform sampler2D tFluid; uniform vec2 uFPx; uniform float uRK, uLmax;
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec3 f = texture2D(tFluid, uv).rgb, g = vec3(0.0);
+  for (int i = 0; i < 8; i++) { float an = float(i) * 0.785398 + 0.3; g += texture2D(tFluid, uv + vec2(cos(an), sin(an)) * uFPx * 4.0).rgb; }
+  vec3 c = (f + 0.5 * g / 8.0) * uRK;
+  float l = dot(c, vec3(0.3, 0.5, 0.2));
+  c *= uLmax * (1.0 - exp(-l / uLmax)) / max(l, 1e-6) * uFade;   // (softly limited to uLmax: the colours kept, never blown out)
+  if (max(max(c.r, c.g), c.b) < 0.0003) discard;
+  float n = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + vec2(47.0, 17.0)) - 1.0) / 255.0;
+  c = pow(max(pow(max(c, 0.0), vec3(1.0 / 2.2)) + n, 0.0), vec3(2.2));
+  gl_FragColor = vec4(c, 0.0);
+}`;
+
+// ---- the rising bubbles: a point each, placed by its own age alone. Two kinds share the shader: those always rising
+// (aE.y < 0: a slot each, rising again and again from a fresh place, so a steady sparse rise across the width) and
+// those a note lets go above its key (aE: when it leaves, pitch, hand, velocity). aS: size (its 5th power: mostly
+// minute), place, shown (below the amount), phase. In P: from the lamp's edge (x, picture heights) and up (y).
+const BUB_VERT = `${COMMON}
+attribute vec4 aE, aS;
+uniform float uT, uAmt, uPx, uBK, uLampFloor; uniform vec4 uKeyU[32]; uniform vec3 uHandC[2];
+varying vec3 vRim, vGlint; varying float vPx;
+float h1(float n) { return fract(sin(n) * 43758.5453); }
+void main() {
+  float sz = pow(aS.x, 5.0);                                  // (0 a minute speck .. 1 the rare bigger one)
+  float vy = 0.026 + 0.12 * sz + 0.012 * aS.w;                // (rising: picture heights a second, the bigger faster)
+  float top = 0.95 - uLineY;
+  float x0, a, hEnd, tint = 0.0, K0 = 1.0; vec3 hc = vec3(1.0);
+  bool off = aS.z >= uAmt;
+  if (aE.y < 0.0) {
+    float P = top / vy * (1.1 + 0.9 * aS.y), f = uT / P + aS.w, k = floor(f);
+    a = (f - k) * P;
+    x0 = h1(k * 7.13 + aS.y * 313.1 + aS.x * 17.0) * uAspect;
+    hEnd = 0.3 + 0.7 * h1(k * 3.71 + aS.w * 97.3);
+  } else {
+    a = uT - aE.x;
+    int pi = int(aE.y + 0.5);
+    float ku = uKeyU[pi / 4][pi - 4 * (pi / 4)];
+    off = off || ku < -0.5;
+    x0 = ku * uAspect + (aS.y - 0.5) * 0.014;
+    hEnd = 0.25 + 0.6 * fract(aS.w * 7.7 + aS.y * 3.1);
+    hc = uHandC[int(aE.z + 0.5)]; tint = exp(-a / 1.6); K0 = 1.4;   // (a note's own a little brighter: its stream reads)
+  }
+  float life = hEnd * top / vy;
+  off = off || a < 0.0 || a > life;
+  // rising, with a gentle zigzag (wider and quicker for the bigger ones) and a slight drift, mostly away from the lamp
+  float y = uLineY - 0.004 + vy * a;
+  float wf = 1.6 + 2.6 * aS.w + 3.0 * sz, ph = 6.2832 * fract(aS.y * 9.1 + aS.w * 3.3);
+  float x = x0 + (0.0012 + 0.009 * sz) * sin(wf * a + ph) + 0.0008 * sin(2.3 * wf * a + 1.7 * ph) + (0.004 + 0.01 * (aS.y - 0.5)) * a;
+  float hr = (y - uLineY) / max(hEnd * top, 0.01);
+  float fade = smoothstep(0.0, 0.025, y - uLineY + 0.004) * (1.0 - smoothstep(0.7, 1.0, hr)) * (0.85 + 0.15 * cos(wf * a + ph));   // (as it turns on its spiral)
+  vec2 uv = vec2(x / uAspect, y);
+  if (uRight > 0.5) uv.x = 1.0 - uv.x;
+  vec2 P = vec2(x, y);
+  // the light it catches: the lamp's (falling off across the picture as the picture's own does; a glint even far
+  // from it), the picture's own round it, and the bursts of the keys near it
+  float e = 1.0 - smoothstep(uFrom.x, uFrom.y, lampU(uv)); e = 1.0 - uDark * (1.0 - e);
+  if (uInk > 0.5) fade *= smoothstep(0.35, 0.9, 1.0 - pow(e, uGamma));   // (on the paper: only as it goes dark, not over the lit music)
+  vec3 lampC = mix(uLampCol, vec3(1.0, 0.97, 0.93), 0.5) * (uLampFloor + (1.0 - uLampFloor) * pow(e, 1.3));
+  vec3 sc = vec3(0.0);
+  for (int i = 0; i < 5; i++) { float an = float(i) * 1.2566; sc += seen(clamp(uv + (i == 0 ? vec2(0.0) : vec2(cos(an) / uAspect, sin(an)) * 0.035), vec2(0.002), vec2(0.998))); }
+  sc = min(sc / 5.0, vec3(3.0));
+  vec3 Lb = vec3(0.0);
+  for (int i = 0; i < 5; i++) {
+    if (uFl[i].w <= 0.0) continue;
+    vec2 F = vec2(lampU(uFl[i].xy) * uAspect, uFl[i].y), d = (P - F) / vec2(0.07, 0.11);
+    Lb += uFlC[i] * min(uFl[i].w, 1.2) * exp(-dot(d, d));
+  }
+  float K = uBK * K0 * fade * uFade;
+  vRim = (0.7 * sc + 1.1 * Lb + 0.35 * lampC + 0.35 * tint * hc) * K;
+  vGlint = (1.1 * lampC + 0.7 * Lb + 0.25 * sc) * K;
+  float px = (1.5 + 14.0 * sz) * uPx;
+  vPx = px;
+  if (px < 1.6) { float k2 = px * px / 2.56; vRim *= k2; vGlint *= k2; px = 1.6; }
+  gl_PointSize = off ? 0.0 : px;
+  gl_Position = off ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}`;
+// a bubble: a thin bright rim, a glint toward the lamp and above, a faint caustic opposite, a nearly clear middle (the
+// minute ones a speck of light)
+const BUB_FRAG = `
+uniform float uRight; varying vec3 vRim, vGlint; varying float vPx;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0; q.y = -q.y;
+  float r2 = dot(q, q);
+  if (r2 > 1.0) discard;
+  if (vPx < 3.2) { float g = exp(-r2 * 3.0) * (1.0 - r2); gl_FragColor = vec4((0.6 * vRim + 0.5 * vGlint) * g, 0.0); return; }
+  float r = sqrt(r2), w = min(0.35, 1.5 / vPx);
+  float rim = smoothstep(1.0 - 2.2 * w, 1.0 - 0.8 * w, r) * (1.0 - smoothstep(1.0 - 0.6 * w, 1.0, r));
+  float sd = uRight > 0.5 ? 1.0 : -1.0;
+  rim *= 0.55 + 0.45 * smoothstep(-0.6, 0.8, dot(q / max(r, 1e-3), normalize(vec2(sd, 0.8))));   // (brighter on the lamp's side)
+  vec2 gp = q - vec2(0.36 * sd, 0.4), cp = q - vec2(-0.3 * sd, -0.45);
+  float glint = exp(-dot(gp, gp) / (0.02 + 1.0 / (vPx * vPx)));
+  float caustic = 0.3 * exp(-dot(cp, cp) / 0.06) * smoothstep(0.95, 0.5, r);
+  float body = 0.05 * (1.0 - r2);
+  gl_FragColor = vec4(vRim * (rim + caustic + body) + vGlint * glint * 1.4, 0.0);
 }`;
 
 // ---- the gold flakes: a quad per flake, turned as the flake is; a thick disc of them turning slowly, faster within;
@@ -434,7 +598,7 @@ export function createFloat() {
     const lightRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthBuffer: false });
     const quad = (m) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; const sc = new THREE.Scene(); sc.add(q); return sc; };
     const lm = new THREE.ShaderMaterial({ uniforms: { ...shared, uSrcPx: U(new THREE.Vector2()) }, vertexShader: quadVert, fragmentShader: LIGHT_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
-    const mu = { tLight: U(lightRT.texture), uLightPx: U(new THREE.Vector2()), uT: U(0), uPh: U(0), uPulse: U(0), uDrive: U(0), uAmt: U(0.5), uStr: U(1), uRise: U(0), uLampK: U(0.2), uSceneK: U(1), uBurstK: U(1), uBeat: U(Array.from({ length: 6 }, () => new THREE.Vector4())) };
+    const mu = { tLight: U(lightRT.texture), uLightPx: U(new THREE.Vector2()), uT: U(0), uPh: U(0), uPulse: U(0), uDrive: U(0), uAmt: U(0.5), uStr: U(1), uRise: U(0), uHs: U(0.15), uWisps: U(2), uLampK: U(0.2), uSceneK: U(1), uBurstK: U(1), uBeat: U(Array.from({ length: 6 }, () => new THREE.Vector4())) };
     const mm = new THREE.ShaderMaterial({ uniforms: { ...shared, ...mu }, vertexShader: quadVert, fragmentShader: MIST_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
     const lay = mat({ tFluid: U(rt.texture) }, quadVert, LAY_FRAG, premul);
     const lightScene = quad(lm), mistScene = quad(mm), layScene = quad(lay);
@@ -443,8 +607,12 @@ export function createFloat() {
         const { t } = o, u = mm.uniforms, v = M[o.view];
         const drive = Math.min(1, tb.drive(t)), cum = tb.cum(t), kick = tb.kick(t), pulse = tb.pulse(t);
         u.uT.value = t; u.uPh.value = 0.05 * t + 0.1 * cum + 0.35 * kick; u.uPulse.value = Math.min(1.2, pulse); u.uDrive.value = drive;
-        u.uRise.value = 0.025 * t + 0.015 * cum + 0.04 * kick;
-        u.uAmt.value = o.amount; u.uStr.value = (M.strength[0] + (M.strength[1] - M.strength[0]) * o.fade.dark) * (0.6 + 0.8 * o.amount);
+        u.uRise.value = 0.01 * t + 0.006 * cum + 0.015 * kick;   // (it hangs: a slow rise, mostly drifting)
+        // the amount: 0 nothing, then a faint breath, gentle at 0.5, rich at 1, evenly to the eye (the light it adds,
+        // M.amount.k * a^M.amount.pow; how high it hangs and how many threads rise from it grow with it too)
+        const a = Math.max(0, Math.min(1, o.amount)), A = M.amount;
+        u.uAmt.value = a; u.uHs.value = A.hs[0] + (A.hs[1] - A.hs[0]) * a; u.uWisps.value = A.wisps * a;
+        u.uStr.value = (M.strength[0] + (M.strength[1] - M.strength[0]) * o.fade.dark) * A.k * Math.pow(a, A.pow);
         u.uLampK.value = v.lamp; u.uSceneK.value = v.scene; u.uBurstK.value = v.burst;
         const beats = tb.beats(t, 7);
         for (let i = 0; i < 6; i++) { const b = beats[i]; u.uBeat.value[i].set(b ? b[0] : 0, b ? b[1] : 0, b ? o.keyAt(b[2]) : 0, 0); }
@@ -471,17 +639,30 @@ export function createFloat() {
     const R = FLOAT.river;
     const ru = { uRGain: U(1), uT: U(0), uKick: U(0), uPulse: U(0), uAmt: U(0.5), uPx: U(1), uPoolR: U(0.15), uLife: U(R.life), uPool: U(new THREE.Vector2()),
       uKeyU: U(Array.from({ length: 32 }, () => new THREE.Vector4(-1, -1, -1, -1))), uHandC: U([new THREE.Color('#7fb0ff'), new THREE.Color('#5fe0c8')]) };
-    const m = mat(ru, RIVER_VERT, RIVER_FRAG, additive);
-    let g = null, pts = null, times = null, piece;
-    const scene = new THREE.Scene();
+    const mInk = mat({ ...ru, uMode: U(0) }, RIVER_VERT, RIVER_FRAG, additive), mFine = mat({ ...ru, uMode: U(1), uPx: U(1), uRGain: U(1) }, RIVER_VERT, RIVER_FRAG, additive);
+    const rt = () => new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthBuffer: false });
+    const inkRT = rt(), licRT = rt(), fieldRT = rt();
+    const fm = new THREE.ShaderMaterial({ uniforms: { ...shared, uPool: ru.uPool, uPoolR: ru.uPoolR, uPh: U(0) }, vertexShader: quadVert, fragmentShader: RIVER_FIELD, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+    const lm = new THREE.ShaderMaterial({ uniforms: { tSrc: U(null), tField: U(fieldRT.texture), uStep: U(0.005), uSeed: U(0) }, vertexShader: quadVert, fragmentShader: RIVER_LIC, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+    const lay = mat({ tFluid: U(inkRT.texture), uFPx: U(new THREE.Vector2()), uRK: U(1), uLmax: U(0.5) }, quadVert, RIVER_LAY, additive);
+    const quad = (mm) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mm); q.frustumCulled = false; const sc = new THREE.Scene(); sc.add(q); return sc; };
+    const fieldScene = quad(fm), licScene = quad(lm), layScene = quad(lay);
+    let g = null, inkPts = null, finePts = null, times = null, piece;
+    const inkScene = new THREE.Scene(), fineScene = new THREE.Scene(), clear = new THREE.Color();
     function make(pc, handOf) {
-      if (pts) { scene.remove(pts); g.dispose(); }
+      if (g) { inkScene.remove(inkPts); fineScene.remove(finePts); g.dispose(); }
       const notes = (pc && pc.notes ? pc.notes : []).slice().sort((x, y) => x.onset - y.onset), list = [];
-      const rnd = mulberry32(0x5eed1e);
+      const rnd = mulberry32(0x5eed1e), B = R.busy;
+      let lo = 0, hi = 0;
       for (const n of notes) {
-        const vel = n.vel ?? 0.7, k = Math.round(R.grains[0] + (R.grains[1] - R.grains[0]) * Math.min(1, vel)), ns = rnd(), hand = handOf ? handOf(n) : (n.pitch < 60 ? 1 : 0);
+        // how busy the music is round it (notes a second within B.win s): a busy passage lets each note go with less
+        // light and fewer grains, so the pool fills to about the same light as a slow one (never blown out)
+        while (notes[lo].onset < n.onset - B.win) lo++;
+        while (hi < notes.length && notes[hi].onset <= n.onset + B.win) hi++;
+        const f = Math.min(1, Math.pow(B.ref / ((hi - lo) / (2 * B.win)), B.pow)), kf = Math.max(B.min, f);
+        const vel = n.vel ?? 0.7, k = Math.max(3, Math.round((R.grains[0] + (R.grains[1] - R.grains[0]) * Math.min(1, vel)) * kf)), ns = rnd(), hand = handOf ? handOf(n) : (n.pitch < 60 ? 1 : 0);
         const span = Math.min(n.dur || 0.3, 1.6) * 0.8;   // (a held note keeps letting its light go: a thread as long as it sounds)
-        for (let i = 0; i < k; i++) { const sx = rnd(), sy = rnd(), sz = rnd(); list.push([n.onset + span * Math.pow(rnd(), 1.4), n.pitch, hand, 0.35 + 0.65 * Math.min(1, vel), sx, sy, sz, ns]); }
+        for (let i = 0; i < k; i++) { const sx = rnd(), sy = rnd(), sz = rnd(); list.push([n.onset + span * Math.pow(rnd(), 1.4), n.pitch, hand, (0.35 + 0.65 * Math.min(1, vel)) * f / kf, sx, sy, sz, ns]); }
       }
       list.sort((x, y) => x[0] - y[0]);
       const N = list.length, E = new Float32Array(N * 4), Sd = new Float32Array(N * 4);
@@ -490,29 +671,111 @@ export function createFloat() {
       g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
       g.setAttribute('aE', new THREE.BufferAttribute(E, 4)); g.setAttribute('aS', new THREE.BufferAttribute(Sd, 4));
-      pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
+      inkPts = new THREE.Points(g, mInk); inkPts.frustumCulled = false; inkScene.add(inkPts);
+      finePts = new THREE.Points(g, mFine); finePts.frustumCulled = false; fineScene.add(finePts);
     }
     const lower = (x) => { let a = 0, b = times.length; while (a < b) { const c = (a + b) >> 1; if (times[c] < x) a = c + 1; else b = c; } return a; };
     return {
       update(o, tb) {
         if (piece !== o.piece || !g) { piece = o.piece; make(o.piece, o.handOf); }
-        const { t, aspect, tall } = o, u = m.uniforms;
-        u.uT.value = t; u.uKick.value = tb.kick(t); u.uPulse.value = Math.min(1.2, tb.pulse(t)); u.uAmt.value = o.amount;
-        u.uPx.value = o.H / 1080; u.uLife.value = R.life; u.uRGain.value = R.gain[o.view];
+        const { t, aspect, tall } = o, u = ru, am = Math.max(0, Math.min(1, o.amount)), A = R.amount;
+        u.uT.value = t; u.uKick.value = tb.kick(t); u.uPulse.value = Math.min(1.2, tb.pulse(t)); u.uAmt.value = am;
+        u.uLife.value = R.life; u.uRGain.value = R.gain[o.view];
+        // the amount: 0 nothing, then more grains, a wider pool and more light, evenly to the eye
+        lay.uniforms.uRK.value = A.k * Math.pow(am, A.pow); lay.uniforms.uLmax.value = R.lmax[0] + (R.lmax[1] - R.lmax[0]) * am;
+        mFine.uniforms.uRGain.value = R.gain[o.view] * R.fine * Math.pow(am, A.pow);
         const top = 0.95, pu = (tall ? R.pool.u.tall : R.pool.u.wide) * aspect;
         u.uPool.value.set(pu + 0.035 * Math.sin(t / 37) * aspect, o.lineY + R.pool.h * (top - o.lineY) + 0.04 * Math.sin(t / 29 + 1));
-        u.uPoolR.value = Math.min(R.pool.r[0] + (R.pool.r[1] - R.pool.r[0]) * o.amount, (1 - pu / aspect) * aspect * 1.2 + 0.05);
+        u.uPoolR.value = Math.min(R.pool.r[0] + (R.pool.r[1] - R.pool.r[0]) * am, (1 - pu / aspect) * aspect * 0.85 + 0.03);   // (kept within the picture: the ink is drawn out round it)
+        fm.uniforms.uPh.value = 0.06 * t + 0.3 * tb.cum(t) + 0.4 * u.uKick.value;
         for (let i = 0; i < 32; i++) u.uKeyU.value[i].set(...[0, 1, 2, 3].map((j) => { const p = i * 4 + j; return p >= 21 && p <= 108 ? o.keyAt(p) : -1; }));
         if (o.handColors) for (let h = 0; h < 2; h++) if (o.handColors[h]) u.uHandC.value[h].copy(o.handColors[h]);
-        const a = lower(t - R.life - 0.01), b = lower(t + 1e-4);
+        const a = lower(t - R.life - 0.01), b = am > 0 ? lower(t + 1e-4) : a;
         g.setDrawRange(a, Math.max(0, b - a));
         return b - a;
       },
-      draw(renderer, target) {
+      draw(renderer, target, o) {
+        if (!(o.amount > 0) || !g || g.drawRange.count <= 0) return;
+        const sz = (r, w, h) => { if (r.width !== w || r.height !== h) r.setSize(w, h); };
+        const s = Math.min(1, R.res / o.H), w = Math.max(16, Math.round(o.W * s)), h = Math.max(16, Math.round(o.H * s));
+        sz(inkRT, w, h); sz(licRT, w, h); sz(fieldRT, Math.max(16, Math.round(R.fieldRes * o.W / o.H)), R.fieldRes);
         shared.uGain.value = 1;
+        renderer.setRenderTarget(fieldRT); renderer.render(fieldScene, ortho);
+        // the grains as soft specks, in their own smaller picture
+        renderer.getClearColor(clear); const ca = renderer.getClearAlpha();
+        renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(inkRT); renderer.clear(true, false, false);
+        renderer.setClearColor(clear, ca);
+        mInk.uniforms.uPx.value = h / 1080;
+        renderer.render(inkScene, ortho);
+        // drawn out along the flow, twice (ink -> lic -> ink)
+        lm.uniforms.uStep.value = R.step;
+        lm.uniforms.tSrc.value = inkRT.texture; lm.uniforms.uSeed.value = 0; renderer.setRenderTarget(licRT); renderer.render(licScene, ortho);
+        lm.uniforms.tSrc.value = licRT.texture; lm.uniforms.uSeed.value = 37; renderer.setRenderTarget(inkRT); renderer.render(licScene, ortho);
+        // laid over, and the finest grains on top
+        lay.uniforms.uFPx.value.set(1 / w, 1 / h);
+        renderer.setRenderTarget(target); renderer.render(layScene, ortho);
+        mFine.uniforms.uPx.value = o.H / 1080;
+        renderer.render(fineScene, ortho);
+      },
+      dispose() { if (g) g.dispose(); mInk.dispose(); mFine.dispose(); fm.dispose(); lm.dispose(); lay.dispose(); inkRT.dispose(); licRT.dispose(); fieldRT.dispose(); },
+    };
+  }
+
+  // ---- the rising bubbles: the slots always rising (made once), and the bubbles of the notes (made once per piece,
+  // sorted by when they leave their keys; each frame draws those that left within the longest life)
+  function buildBubbles() {
+    const B = FLOAT.bubbles;
+    const bu = { uT: U(0), uAmt: U(0.5), uPx: U(1), uBK: U(1), uLampFloor: U(B.lampFloor),
+      uKeyU: U(Array.from({ length: 32 }, () => new THREE.Vector4(-1, -1, -1, -1))), uHandC: U([new THREE.Color('#7fb0ff'), new THREE.Color('#5fe0c8')]) };
+    const m = mat(bu, BUB_VERT, BUB_FRAG, additive);
+    const scene = new THREE.Scene();
+    const geo = (E, Sd) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(E.length / 4 * 3), 3)); g.setAttribute('aE', new THREE.BufferAttribute(E, 4)); g.setAttribute('aS', new THREE.BufferAttribute(Sd, 4)); return g; };
+    const pts = (g) => { const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p); return p; };
+    // the slots always rising
+    const rA = mulberry32(0xb0bb1e), NA = B.slots, EA = new Float32Array(NA * 4), SA = new Float32Array(NA * 4);
+    for (let i = 0; i < NA; i++) { EA.set([0, -1, 0, 1], i * 4); SA.set([rA(), rA(), rA(), rA()], i * 4); }
+    const gA = geo(EA, SA); pts(gA);
+    let gN = null, pN = null, times = null, piece, maxLife = 25;
+    function make(pc, handOf) {
+      if (gN) { scene.remove(pN); gN.dispose(); }
+      const notes = (pc && pc.notes ? pc.notes : []).slice().sort((x, y) => x.onset - y.onset), list = [], Bz = B.busy;
+      const rnd = mulberry32(0xb0b5eed);
+      let lo = 0, hi = 0;
+      for (const n of notes) {
+        while (notes[lo].onset < n.onset - Bz.win) lo++;
+        while (hi < notes.length && notes[hi].onset <= n.onset + Bz.win) hi++;
+        const kf = Math.max(Bz.min, Math.min(1, Math.pow(Bz.ref / ((hi - lo) / (2 * Bz.win)), Bz.pow)));   // (busy passages: fewer from each note)
+        const vel = Math.min(1, n.vel ?? 0.7), hand = handOf ? handOf(n) : (n.pitch < 60 ? 1 : 0);
+        const k = Math.round((B.perNote[0] + (B.perNote[1] - B.perNote[0]) * Math.pow(vel, 1.5)) * kf + rnd() * 0.99);
+        const span = 0.25 + Math.min(n.dur || 0.3, 1.5) * 0.6;   // (a small stream while it sounds)
+        for (let i = 0; i < k; i++) list.push([n.onset + span * Math.pow(rnd(), 1.3), n.pitch, hand, vel, Math.pow(rnd(), 1.4), rnd(), rnd(), rnd()]);
+      }
+      list.sort((x, y) => x[0] - y[0]);
+      const N = list.length, E = new Float32Array(Math.max(1, N) * 4), Sd = new Float32Array(Math.max(1, N) * 4);
+      times = new Float32Array(N);
+      list.forEach((r, i) => { E.set(r.slice(0, 4), i * 4); Sd.set(r.slice(4), i * 4); times[i] = r[0]; });
+      gN = geo(E, Sd); pN = pts(gN);
+    }
+    const lower = (x) => { let a = 0, b = times.length; while (a < b) { const c = (a + b) >> 1; if (times[c] < x) a = c + 1; else b = c; } return a; };
+    return {
+      update(o) {
+        if (piece !== o.piece || !gN) { piece = o.piece; make(o.piece, o.handOf); }
+        const am = Math.max(0, Math.min(1, o.amount));
+        bu.uT.value = o.t; bu.uAmt.value = am; bu.uPx.value = o.H / 1080; bu.uBK.value = B.gain[o.view];
+        // the longest a bubble lives: from the keys to the top at the slowest rise
+        maxLife = (0.95 - o.lineY) / 0.026 + 0.5;
+        for (let i = 0; i < 32; i++) bu.uKeyU.value[i].set(...[0, 1, 2, 3].map((j) => { const p = i * 4 + j; return p >= 21 && p <= 108 ? o.keyAt(p) : -1; }));
+        if (o.handColors) for (let h = 0; h < 2; h++) if (o.handColors[h]) bu.uHandC.value[h].copy(o.handColors[h]);
+        const a = lower(o.t - maxLife), b = am > 0 ? lower(o.t + 1e-4) : a;
+        gN.setDrawRange(a, Math.max(0, b - a));
+        gA.setDrawRange(0, am > 0 ? NA : 0);
+        return am > 0 ? Math.round(NA * am) + (b - a) : 0;
+      },
+      draw(renderer, target, o) {
+        if (!(o.amount > 0)) return;
         renderer.setRenderTarget(target); renderer.render(scene, ortho);
       },
-      dispose() { if (g) g.dispose(); m.dispose(); },
+      dispose() { gA.dispose(); if (gN) gN.dispose(); m.dispose(); },
     };
   }
 
@@ -567,9 +830,11 @@ export function createFloat() {
     draw(renderer, target, o) {
       const kind = FLOAT_KINDS.includes(o.kind) && o.kind !== 'none' ? o.kind : null;
       if (!kind) return 0;
-      if (!built[kind]) built[kind] = kind === 'mist' ? buildMist() : kind === 'river' ? buildRiver() : buildFlakes();
+      // what is drawn: one look, or the mist with the bubbles rising through it
+      const parts = kind === 'mistbubbles' ? ['mist', 'bubbles'] : [kind];
+      for (const p of parts) if (!built[p]) built[p] = p === 'mist' ? buildMist() : p === 'river' ? buildRiver() : p === 'bubbles' ? buildBubbles() : buildFlakes();
       if (tablePiece !== o.piece) { table = musicTable(o.piece); tablePiece = o.piece; }
-      const obj = built[kind], tall = o.W < o.H, aspect = o.W / o.H, fluid = kind !== 'flakes';
+      const tall = o.W < o.H, aspect = o.W / o.H, fluid = kind !== 'flakes';
       cam.aspect = aspect; cam.updateProjectionMatrix();
       const s = shared;
       s.tScene.value = o.scene; s.uRes.value.set(o.W, o.H); s.uRight.value = o.right ? 1 : 0;
@@ -599,10 +864,10 @@ export function createFloat() {
       s.uBase.value.set(...FLOAT.base);
       // a key's place across the picture, from the lamp's edge (pitch, or a chord's middle: between its keys)
       const keyAt = (p) => { const k = o.keyU || [], i = Math.max(21, Math.min(108, Math.floor(p))), j = Math.min(108, i + 1), w = Math.max(0, Math.min(1, p - i)); const x = (k[i] ?? 0.5) * (1 - w) + (k[j] ?? 0.5) * w; return o.right ? 1 - x : x; };
-      const count = obj.update({ ...o, aspect, tall, y0, y1, keyAt }, table, reg);
+      let count = 0;
       const keep = renderer.autoClear;
       renderer.autoClear = false;
-      obj.draw(renderer, target, { ...o, kind });
+      for (const p of parts) { count += built[p].update({ ...o, aspect, tall, y0, y1, keyAt }, table, reg); built[p].draw(renderer, target, { ...o, kind: p }); }
       renderer.autoClear = keep;
       return count;
     },

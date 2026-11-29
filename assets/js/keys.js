@@ -33,6 +33,10 @@ const PORC_KEYS = '#c4c1ba';   // porcelain's colour in the Keys picture
 // used here before, came out at hue 25 (yellower), saturation 0.28.
 const KEYS_SKIN = '#d08c74';
 const GLASS_COMB = 0.85;       // how much light glass hands let through in "Sheet music + hands" (1 elsewhere)
+// Glass hands in "Keys + hands": over the black below the keys, clear glass (transmission 1) showed only that black and
+// read as dark hands. There they let `T` of the light through and take `env` of the room's reflections, so the glass
+// keeps its own pale blue-white body under the key light, with crisp highlights.
+const GLASS_KEYS = { T: 0.85, env: 0.6 };
 const GLASS_ENV = 0.3;         // and their own share of the room's reflections there (with only the dark room's, it went smoky)
 // "Sheet music + hands": a camera behind and above the pianist's hands, lower than the Keys picture's so the curved
 // fingers read as fingers, through a longer lens from further off so the keyboard has little perspective (its keys
@@ -92,8 +96,8 @@ float walnut(vec2 p) {          // p: along the grain, across it (world units)
 const COMB_LIGHT = { color: '#ffd2a0', intensity: 2.4, pos: [-22, 12, 16], ambient: 0.015, env: 0.08, theta: 0.12, tint: [1, 1, 1.04], rim: [0.3, 0.26, 0.22], bounce: [0.18, 0.155, 0.125], skinEnv: 0.04 };
 // "Side light" (the Look tab's Light; "Room light", the light above, is the default): chiaroscuro, one warm key light
 // from the pianist's left or right (opts.lightSide) and no fill, so each finger is lit on the side toward the light and
-// falls into deep shade on the other, and the whole picture fades into black away from the light (stage.js SIDE_FADE,
-// over the picture). dir: toward the light from the keys, for light from the left (x turned round for the right): low
+// falls into deep shade on the other, and the whole picture fades into black away from the light (stage.js SIDE_FADE:
+// drawn in the materials, on the lamp's light only, so what gives light of its own still shines in the dark). dir: toward the light from the keys, for light from the left (x turned round for the right): low
 // (about 18 degrees up), from the side and a little from in front, so it rakes across the keys and the backs of the
 // hands and each finger throws a long shadow along the keys. Per picture (comb: "Sheet music + hands", keys: "Keys +
 // hands"): colour, intensity, the room's ambient and reflections nearly gone (env, and skinEnv on the skin in "Sheet
@@ -243,46 +247,95 @@ void main() {
 // with it, `chord` s apart, times `gap`, nor narrower than `min`), times `vel` [quiet, loud] and, for a short note, `short`
 // [at dur 0.06 s, from 0.35 s on]; height: the dome's height per unit of half-width; pulse: its period [least, more by
 // seed] s and depth; tent / arms: how many threads and frilled oral arms. All a pure function of t.
+// While a falling one's note is held (29 Nov), its bell, once it has flashed into the burst, settles back on the key as
+// a soft glow that pulses slowly (rest: JELLY_FRAG), and its tentacles are drawn in after it, in `drawIn` s, to a short
+// fringe under it (drawIn()), dimmer, instead of streaming on into the key like grass for as long as a chord is held;
+// at the note's end both fade in `endFade` s.
 // "Rising jellyfish" ('rise', the same shader with RISE defined): nothing comes down; each jellyfish is born at its key
 // in the burst as the note sounds and swims up, bell on top, in surges with its pulse (swim(): `rise` times the bars'
 // speed on average). While the note is held its tentacles still reach down to the key; at the note's end they let go
 // and trail after it, as long as the distance it swam while the note sounded. It drifts a little sideways as it goes.
 export const NOTE_LOOKS = ['bars', 'jelly', 'rise'];
-const JELLY = { w: [1.3, 1.1], chord: 0.12, gap: 0.94, min: 0.36, vel: [0.82, 1.0], short: [0.45, 1.0], warm: '#ffa04a', deep: '#5b4dff', plankton: 420, side: 0.15, rise: 0.42 };
-// how far a rising jellyfish has swum by `age` (in seconds of the bars' speed): a quick surge as its bell contracts
-// (the first 0.32 of each pulse) and a slow glide after; the pulse is the same as the bell's in JELLY_FRAG
+const JELLY = { w: [1.3, 1.1], chord: 0.12, gap: 0.94, min: 0.36, vel: [0.82, 1.0], short: [0.45, 1.0], warm: '#ffa04a', deep: '#5b4dff', plankton: 420, side: 0.15, rise: 0.42, drawIn: 0.3, endFade: 0.45,
+  sheet: { scale: 1.5, gain: 2.0, alpha: 0.55 } };   // ("Sheet music + hands": larger, brighter and a little more solid, to read on the paper)
+// How a rising jellyfish swims (29 Nov: as a real one rises): its bell pulses once every T s (SWIM.T: 1.1-1.8 s, by
+// its seed), starting as it is born. Its speed is smooth all through (no kinks, never quite stopping): from SWIM.v0 of
+// its mean it speeds up (a smoothstep) while the bell contracts, the first SWIM.c of the pulse, to its peak, then eases
+// off under drag while the bell slowly relaxes and refills, as (1 - w)^3 (1 + 3w) of the way back (w: the share of the
+// glide gone; it leaves the peak and reaches the least speed with no kink). Its mean is 1 (JELLY.rise of the bars'
+// speed, as before). swim(): the distance, the speed integrated exactly (a pure function of the age); pulseK(): the
+// bell's contraction, in step with the speed (0 relaxed, 1 fully contracted). swimJS: the same in JS (plankton).
+// drift(): a soft, smooth sideways wander (two slow waves), the bell leaning gently the way it goes.
+const SWIM = { T: [1.1, 0.7], c: 0.32, v0: 0.25 };
+SWIM.dv = (1 - SWIM.v0) / (SWIM.c * 0.5 + (1 - SWIM.c) * 0.4);   // (from the least speed to the peak, so the mean is 1)
 const SWIM_GLSL = `
-float swimE(float f) { return 0.75 * smoothstep(0.0, 0.32, f) + 0.25 * f; }
-float swim(float age, float seed) { float T = 0.58 + 0.3 * seed, o = seed * 3.7, x = age / T + o; return T * (floor(x) - floor(o) + swimE(fract(x)) - swimE(fract(o))) * ${JELLY.rise.toFixed(3)}; }
-float drift(float age, float seed, float r0) { return 0.14 * (0.5 + r0) * sin(age * 0.55 + seed * 11.0) * smoothstep(0.0, 1.5, age); }`;
-function swimJS(age, seed) {
-  const E = (f) => 0.75 * (f <= 0 ? 0 : f >= 0.32 ? 1 : (f / 0.32) ** 2 * (3 - 2 * f / 0.32)) + 0.25 * f;
-  const T = 0.58 + 0.3 * seed, o = seed * 3.7, x = age / T + o;
-  return T * (Math.floor(x) - Math.floor(o) + E(x - Math.floor(x)) - E(o - Math.floor(o))) * JELLY.rise;
+float swimT(float seed) { return ${SWIM.T[0].toFixed(3)} + ${SWIM.T[1].toFixed(3)} * seed; }
+float swimP(float f) {                                              // the distance within one pulse (0 .. 1 over it)
+  float c = ${SWIM.c.toFixed(3)}, a;
+  if (f < c) { float w = f / c; a = c * (w * w * w - 0.5 * w * w * w * w); }
+  else { float y = 1.0 - (f - c) / (1.0 - c); a = c * 0.5 + (1.0 - c) * (0.4 - y * y * y * y + 0.6 * y * y * y * y * y); }
+  return ${SWIM.v0.toFixed(4)} * f + ${SWIM.dv.toFixed(4)} * a;
 }
+float swim(float age, float seed) { float T = swimT(seed), u = age / T; return T * (floor(u) + swimP(fract(u))) * ${JELLY.rise.toFixed(3)}; }
+float pulseK(float age, float seed) {
+  float f = fract(max(age, 0.0) / swimT(seed)), c = ${SWIM.c.toFixed(3)};
+  if (f < c) { float w = f / c; return w * w * (3.0 - 2.0 * w); }
+  float w = (f - c) / (1.0 - c), y = 1.0 - w; return y * y * y * (1.0 + 3.0 * w);
+}
+float drift(float age, float seed, float r0) { return 0.14 * (0.5 + r0) * (0.7 * sin(age * 0.55 + seed * 11.0) + 0.3 * sin(age * 1.3 + seed * 5.3)) * smoothstep(0.0, 1.5, age); }
+// a falling one's tentacles (length L) drawn in after the strike, to a fringe about as long as its bell is wide (r0: its half-width)
+float drawIn(float L, float age, float r0) { if (age <= 0.0) return L; float Lr = min(L, 2.2 * r0 + 0.35); return Lr + (L - Lr) * exp(-age / ${JELLY.drawIn.toFixed(3)}); }`;
+function swimJS(age, seed) {
+  const c = SWIM.c, P = (f) => { let a; if (f < c) { const w = f / c; a = c * (w ** 3 - 0.5 * w ** 4); } else { const y = 1 - (f - c) / (1 - c); a = c * 0.5 + (1 - c) * (0.4 - y ** 4 + 0.6 * y ** 5); } return SWIM.v0 * f + SWIM.dv * a; };
+  const T = SWIM.T[0] + SWIM.T[1] * seed, u = age / T;
+  return T * (Math.floor(u) + P(u - Math.floor(u))) * JELLY.rise;
+}
+// "Sheet music + hands" (SHEET, falling): each jellyfish leaves its note on the page and swims down to its key along
+// a straight path, its tentacles trailing back toward the note (sheetJelly sets iPath each frame: the bell's apex on
+// the notes' plane (x, height), the angle of the way back toward its note, the tentacles' length); uLead: the swim's s.
 const JELLY_VERT = `
 attribute float iX, iW, iOn, iDur, iVel, iHand, iSeed, iBlack, iJW;
-uniform float uTime, uSpeed, uTop; uniform vec3 uUp, uN, uBase;
+uniform float uTime, uSpeed, uTop; uniform vec3 uUp, uN, uBase; uniform vec2 uJS;
 varying vec2 vP; varying float vH, vYw, vVel, vHand, vSeed, vOn, vDur, vJW;
+#ifdef SHEET
+attribute vec4 iPath; uniform float uLead; varying float vGo, vEm;
+#endif
 ${SWIM_GLSL}
 void main() {
   vVel = iVel; vHand = iHand; vSeed = iSeed; vOn = iOn; vDur = iDur; vJW = iJW;
-#ifdef RISE
+#ifdef SHEET
+  float age = uTime - iOn;
+  if (age < -uLead || age > iDur + ${(JELLY.endFade + 0.35).toFixed(3)}) { vP = vec2(0.0); vH = 0.0; vYw = -1.0; vGo = 0.0; vEm = 0.0; gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  float bHn = iJW * 0.65, Ln = max(iPath.w / uJS.x, 0.3);             // (in the animal's own units: uJS.x of the plane's)
+  float h = bHn + drawIn(Ln, age, iJW * 0.5);
+  float hw = iJW * 0.62 + 0.3, below = 0.6;
+  vec2 local = vec2(position.x * 2.0 * hw, position.y * (h + 0.3 + below) - below);
+  vec2 ax = vec2(cos(iPath.z), sin(iPath.z));                       // along the animal, from its bell back toward its note
+  vec2 w2 = iPath.xy + (ax * local.y + vec2(ax.y, -ax.x) * local.x) * uJS.x;
+  vP = local; vH = bHn + Ln; vYw = w2.y;
+  vGo = age < 0.0 ? distance(iPath.xy, vec2(iX, 0.0)) : 0.0;        // how far it still has to go
+  vEm = smoothstep(0.0, 0.3, 1.0 + age / uLead);                    // coming out of its note
+  gl_Position = projectionMatrix * viewMatrix * vec4(uBase + vec3(w2.x, 0.0, 0.0) + uUp * w2.y + uN * (0.04 + iBlack * 0.06), 1.0);
+#elif defined(RISE)
   // rising: the apex at ap above the line, the tentacles' ends L below it (at the key while the note is held)
   float age = uTime - iOn;
   float ap = uSpeed * swim(max(age, 0.0), iSeed);
-  float L = max(uSpeed * swim(clamp(age, 0.0, iDur), iSeed), iJW * 2.6 + 0.2);
+  float L = max(uSpeed * swim(clamp(age, 0.0, iDur), iSeed), (iJW * 2.6 + 0.2) * uJS.x);
   if (age < 0.0 || ap - L > uTop + 1.0) { vP = vec2(0.0); vH = 0.0; vYw = -1.0; gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
-  float hw = iJW * 0.62 + 0.3 + 0.2 * (0.5 + iJW * 0.5);
-  float sl = ap + 0.6 - position.y * (L + 0.9);                      // from above the bell (its halo) to below the threads
-  vP = vec2(position.x * 2.0 * hw, ap - sl); vH = L; vYw = sl;
-  gl_Position = projectionMatrix * viewMatrix * vec4(uBase + vec3(iX + vP.x, 0.0, 0.0) + uUp * sl + uN * (0.04 + iBlack * 0.06), 1.0);
+  float hw = iJW * 0.62 + 0.3 + 0.2 * (0.5 + iJW * 0.5), Ls = L / uJS.x;   // (the animal in its own units: uJS.x of the plane's)
+  vP = vec2(position.x * 2.0 * hw, position.y * (Ls + 0.9) - 0.6);   // from above the bell (its halo) to below the threads
+  float sl = ap - vP.y * uJS.x;
+  vH = Ls; vYw = sl;
+  gl_Position = projectionMatrix * viewMatrix * vec4(uBase + vec3(iX + vP.x * uJS.x, 0.0, 0.0) + uUp * sl + uN * (0.04 + iBlack * 0.06), 1.0);
 #else
+  float age = uTime - iOn;
+  if (age > iDur + ${(JELLY.endFade + 0.35).toFixed(3)}) { vP = vec2(0.0); vH = 0.0; vYw = -1.0; gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
   float h = max(iDur * uSpeed, iJW * 2.6 + 0.2);                     // (a short note: tentacles about three times its bell)
-  float yb = (iOn - uTime) * uSpeed;
+  float bHn = iJW * 0.65, hq = bHn + drawIn(max(h - bHn, 0.3), age, iJW * 0.5);   // (after the strike: drawn in)
+  float yb = max((iOn - uTime) * uSpeed, 0.0);                      // (the bell stops at the line at the onset, and rests there)
   float hw = iJW * 0.62 + 0.3;                                       // room for the swaying threads and the glow
-  float below = 0.6 + clamp(-yb, 0.0, 0.6 * uSpeed);                // (the bell stops at the line after the onset)
-  vec2 local = vec2(position.x * 2.0 * hw, position.y * (h + 0.3 + below) - below);
+  float below = 0.6;
+  vec2 local = vec2(position.x * 2.0 * hw, position.y * (hq + 0.3 + below) - below);
   vP = local; vH = h;
   float s = yb + local.y;
   vYw = s;
@@ -290,10 +343,13 @@ void main() {
 #endif
 }`;
 const JELLY_FRAG = `
-uniform float uTime, uTop, uGain, uSpeed;
+uniform float uTime, uTop, uGain, uSpeed; uniform vec2 uTopB, uJS;
 uniform vec3 uHandR, uHandL, uWarm, uDeep;
 ${SIDE_GLSL}
 varying vec2 vP; varying float vH, vYw, vVel, vHand, vSeed, vOn, vDur, vJW;
+#ifdef SHEET
+varying float vGo, vEm;
+#endif
 ${SWIM_GLSL}
 float h1(float n) { return fract(sin(n * 127.1 + 0.37) * 43758.5453); }
 // a fine thread: its brightness at distance d, half-width ww, never thinner than about a pixel (px), keeping its light
@@ -301,26 +357,48 @@ float thread(float d, float ww, float px) { float w = max(ww, 0.8 * px); return 
 void main() {
   if (vYw < 0.0) discard;                                           // what has gone into the keys
   float px = max(length(vec2(dFdx(vP.y), dFdy(vP.y))), 1e-4);       // world units per pixel
+#ifdef SHEET
+  float age = uTime - vOn, yb = vGo;                                // the head's distance from its key
+#else
   float age = uTime - vOn, yb = -age * uSpeed;                      // the head's distance from the line
+#endif
   vec3 hc = vHand > 0.5 ? uHandL : uHandR;
   float R0 = vJW * 0.5;
   // ---- the bell: it pulses (a quick contraction, a slow relaxing), at its own pace
-  float ph = fract(age / (0.58 + 0.3 * vSeed) + vSeed * 3.7);
-  float k = ph < 0.28 ? smoothstep(0.0, 0.28, ph) : 1.0 - smoothstep(0.28, 1.0, ph);
 #ifdef RISE
+  float k = pulseK(age, vSeed);                                     // (in step with its swimming: SWIM_GLSL)
   // rising: no opening out at the line; instead born small in the burst, growing to full size in a quarter second
   float dis = 0.0, born = 0.4 + 0.6 * smoothstep(0.0, 0.25, age);
   float dx = drift(age, vSeed, R0);                                 // the bell's sideways drift
+  float tl = 0.2 * clamp((drift(age + 0.05, vSeed, R0) - drift(age - 0.05, vSeed, R0)) / (0.1 * 0.14 * 0.78 * (0.5 + R0)), -1.0, 1.0);   // (leaning the way it drifts)
   float by = vP.y;                                                  // below the bell's apex
   float held = age < vDur ? 1.0 : 0.0;
 #else
-  float dis = clamp(age / 0.24, 0.0, 1.0), born = 1.0;              // after the strike: opening out and fading at the line
-  float dx = 0.0, held = 0.0;
-  float by = vYw - max(yb, 0.0);                                    // above the bell's apex (stopped at the line after the onset)
+  float ph = fract(age / (0.58 + 0.3 * vSeed) + vSeed * 3.7);
+  float k = ph < 0.28 ? smoothstep(0.0, 0.28, ph) : 1.0 - smoothstep(0.28, 1.0, ph);
+  // after the strike: opening out and fading at the line (dis0); then, while the note is held, settling as a soft dome
+  // of light resting upright on the key (rest: turned over while it is dark, at 0.24 s), pulsing slowly, its tentacles
+  // drawn in under it; gone at the note's end
+  float rest = age > 0.0 ? smoothstep(0.2, 0.6, age) * (1.0 - smoothstep(vDur, vDur + ${JELLY.endFade.toFixed(3)}, age)) : 0.0;
+  float dis0 = clamp(age / 0.24, 0.0, 1.0), dis = mix(dis0, 0.2, rest);
+  k *= 1.0 - 0.6 * rest;
+#ifdef SHEET
+  float born = 0.45 + 0.55 * vEm;                                   // (coming out of its note, small)
+#else
+  float born = 1.0;
+#endif
+  float dx = 0.0, held = 0.0, tl = 0.0;
+  float by = vP.y;                                                  // above the bell's apex (it stops at the line at the onset)
 #endif
   float R = R0 * (1.0 - 0.14 * k) * (1.0 + 0.7 * dis) * born;
   float bH = R0 * 1.3 * (1.0 + 0.16 * k) * (1.0 - 0.45 * dis) * born;
+#ifndef RISE
+  if (age > 0.24) by = bH - vP.y;                                   // (resting: the dome upright, its rim on the line)
+#endif
   float bx = vP.x - dx;
+#ifdef RISE
+  { float cs = cos(tl), sn = sin(tl), y0 = by - 0.5 * bH; bx = cs * (vP.x - dx) + sn * y0; by = -sn * (vP.x - dx) + cs * y0 + 0.5 * bH; }   // (leaning)
+#endif
   float xr = clamp(bx / R, -1.0, 1.0), ew = sqrt(max(0.0, 1.0 - xr * xr));
   float rimY = bH + 0.04 * R * ew + 0.035 * R0 * sin(bx / R * 18.85 + vSeed * 6.0);   // the margin, gently scalloped
   vec2 q = vec2(bx / (R * (1.0 + 0.05 * smoothstep(0.45, 1.0, by / bH))), (by - bH) / bH);   // (the margin flared a little)
@@ -348,26 +426,34 @@ void main() {
 #else
   float approach = yb > 0.0 ? exp(-yb / 1.1) : 1.0;                 // brighter as it nears the keys
   float flash = (age > 0.0 ? exp(-age / 0.07) : approach * 0.35) * (0.6 + 0.6 * vVel);
-  float life = (1.0 - dis) * (1.0 - dis);
+  float life = (1.0 - dis0) * (1.0 - dis0) + rest * 0.36 * (0.72 + 0.28 * sin(age * 3.9 + vSeed * 6.3));
 #endif
   vec3 gold = mix(uWarm, vec3(1.0, 0.93, 0.78), 0.22);
+#ifndef RISE
+  gold = mix(gold, hc, 0.5 * rest);                                 // (resting: more of its hand's colour)
+#endif
   vec3 skin = hc * (0.05 + 0.12 * band) * (1.0 - 0.6 * rib) + hc * 0.8 * pow(fres, 3.0);
   vec3 bell = skin + gold * (body * 0.62 * (0.65 + 0.35 * band) * (1.0 - 0.75 * rib) + hotc * 0.25) * (0.8 + 0.4 * vVel) + mix(hc, gold, 0.45) * margin * 0.5;
   bell *= (0.8 + 0.3 * vVel) * (1.0 + 0.4 * approach) * (1.0 + 1.8 * flash);
   float halo = exp(-max(d, 0.0) / (0.09 + 0.12 * flash)) * (1.0 - inside);
   vec3 col = (bell * inside + hc * halo * (0.22 + 0.9 * flash)) * life;
-  float alpha = inside * 0.42 * life;
+  float alpha = inside * uJS.y * life;
   // ---- the tentacles: fine luminous threads from the margin, trailing to the note's end, swaying in a travelling wave
   float bHn = R0 * 1.3;
   float s = vP.y - bHn;                                             // along them, from the margin
-  float Lt = max(vH - bHn, 0.3);
+  float Lt = max(vH - bHn, 0.3), dxT = dx - 0.5 * bHn * sin(tl);   // (their root follows the bell's lean)
+#ifdef RISE
+  // they lag behind the bell: bunched a little as it pushes, streaming out as it glides, later further down them
+  s *= 1.0 + 0.1 * pulseK(age - 0.45 * clamp(s / Lt, 0.0, 1.0), vSeed) * smoothstep(0.0, 0.4, age);
+#endif
 #ifdef RISE
   float sounding = smoothstep(vDur, vDur + 1.5, age);               // (after the note's end: thinner and dimmer)
-  float thin = 1.0 - 0.3 * sounding;
+  float thin = 1.0 - 0.3 * sounding, endF = 1.0;
 #else
-  float sounding = clamp(age / max(vDur, 0.05), 0.0, 1.0);
-  float thin = 1.0 - 0.45 * sounding;
-#endif                               // thinning and dimming as the note's end comes through
+  Lt = drawIn(Lt, age, R0);                                         // (after the strike: drawn in to a short fringe)
+  float sounding = clamp(age / 0.45, 0.0, 1.0);                     // (and thinner and dimmer, gone at the note's end)
+  float thin = 1.0 - 0.4 * sounding, endF = age > 0.0 ? (1.0 - smoothstep(vDur, vDur + ${JELLY.endFade.toFixed(3)}, age)) * (1.0 - 0.8 * smoothstep(0.2, 0.6, age)) : 1.0;
+#endif
   vec3 tent = vec3(0.0);
   if (s > -0.06 && s < Lt + 0.1) {
     float grow = min(1.0, s / (2.2 * R0 + 0.4)), fan = smoothstep(0.0, 6.0, s), lng = smoothstep(1.5, 6.0, Lt);
@@ -382,7 +468,7 @@ void main() {
       float arg = 6.2832 * (s / lam - uTime * (0.3 + 0.25 * hj)) + hi * 30.0;
       float f = s / Li;
       float anc = held * f * f;                                     // (held: the ends still at the key, swaying less there)
-      float xc = (x0 + amp * sin(arg) * (1.0 - 0.7 * anc) + 0.08 * grow * (0.5 + R0) * sin(s * 0.3 + uTime * 0.5 + hj * 9.0)) * (1.0 - 0.5 * anc) + dx * (1.0 - held * f);
+      float xc = (x0 + amp * sin(arg) * (1.0 - 0.7 * anc) + 0.08 * grow * (0.5 + R0) * sin(s * 0.3 + uTime * 0.5 + hj * 9.0)) * (1.0 - 0.5 * anc) + dxT * (1.0 - held * f);
       float sl = amp * cos(arg) * 6.2832 / lam;
       float dd = abs(vP.x - xc) / sqrt(1.0 + sl * sl);
       float along = smoothstep(-0.05, 0.05, s) * (1.0 - smoothstep(0.8, 1.0, f)) * mix(1.0, mix(0.7, 0.32, lng), f);
@@ -396,23 +482,25 @@ void main() {
       for (int i = 0; i < 4; i++) {
         float fi = float(i), hi = h1(vSeed * 57.0 + fi * 5.3);
         float fa2 = sa / La;
-        float xa = dx + (fi - 1.5) * R0 * 0.16 + ga * (0.06 + 0.08 * hi) * (0.5 + R0) * sin(6.2832 * (sa / (3.0 + 1.5 * hi) - uTime * 0.25) + fi * 1.9 + vSeed * 7.0);
+        float xa = dxT + (fi - 1.5) * R0 * 0.16 + ga * (0.06 + 0.08 * hi) * (0.5 + R0) * sin(6.2832 * (sa / (3.0 + 1.5 * hi) - uTime * 0.25) + fi * 1.9 + vSeed * 7.0);
         float aw = R0 * (0.24 + 0.08 * hi) * pow(max(1.0 - fa2, 0.0), 0.7) * (0.75 + 0.25 * sin(sa * 6.0 - uTime * 1.4 + fi * 2.0)) * thin;
         float e = abs(vP.x - xa) / max(aw, px);
         float rib2 = smoothstep(1.0, 0.6, e) * (0.3 + 0.6 * smoothstep(0.3, 0.9, e) + 0.2 * sin(sa * 8.0 + e * 3.0 + fi - uTime * 0.8));
         vec3 c = mix(mix(vec3(0.92, 0.86, 1.0), hc, 0.45), mix(hc, uDeep, 0.5), smoothstep(0.0, 0.8, fa2));
         tent += c * rib2 * 0.4 * smoothstep(0.0, 0.5 * R0 + 0.1, sa) * (1.0 - fa2 * 0.6) * min(1.0, aw / px);
-        alpha += rib2 * 0.05 * smoothstep(0.0, 0.5 * R0 + 0.1, sa);
+        alpha += rib2 * 0.05 * smoothstep(0.0, 0.5 * R0 + 0.1, sa) * endF;
       }
     }
   }
-  float tdim = (0.85 + 0.3 * vVel) * (age > 0.0 ? mix(1.0, 0.6, sounding) : 1.0);
+  float tdim = (0.85 + 0.3 * vVel) * (age > 0.0 ? mix(1.0, 0.6, sounding) : 1.0) * endF;
 #ifdef RISE
   if (age < 0.0) discard;
 #endif
   col += tent * tdim * 1.25;
-#ifdef RISE
-  float top = smoothstep(uTop + 0.5, uTop - 3.0, vYw + vP.y);       // the whole animal fading as its bell nears the top
+#if defined(SHEET)
+  float top = vEm;                                                  // coming out of its note on the page
+#elif defined(RISE)
+  float top = smoothstep(uTop + uTopB.y, uTop - uTopB.x, vYw + vP.y * uJS.x);   // the whole animal fading as its bell nears the top
 #else
   float top = smoothstep(uTop, uTop - 2.5, vYw);                    // appear softly at the top of the picture
 #endif
@@ -454,7 +542,7 @@ void main() {
 }`;
 
 const WALL_FRAG = `
-uniform vec3 uA, uB, uLine, uUp, uBase; uniform float uTime, uPedal, uEnergy; uniform float uC[16]; uniform int uNC;
+uniform vec3 uA, uB, uLine, uUp, uBase; uniform float uTime, uPedal, uEnergy, uBgK; uniform float uC[16]; uniform int uNC; // uBgK: the background darkness (1 as designed, 0 pitch black)
 varying vec3 vW;
 ${NOISE}
 ${SIDE_GLSL}
@@ -466,7 +554,7 @@ void main() {
   for (int i = 0; i < 16; i++) { if (i >= uNC) break; float dx = abs(vW.x - uC[i]); lines += smoothstep(0.05, 0.0, dx); }
   col += uLine * lines * (0.35 + 0.65 * exp(-y / 7.0));
   col += uLine * 2.2 * exp(-max(y, 0.0) / 1.6) * (0.25 + 0.5 * uPedal + 0.4 * uEnergy);  // warm light pooling above the keys
-  gl_FragColor = vec4(col * hsSide(), 1.0);
+  gl_FragColor = vec4(col * hsSide() * uBgK, 1.0);
 }`;
 
 // the pool of light round the hands (HAND_FX.uPool; a stand-in when an older cached handmesh.js has none)
@@ -476,15 +564,16 @@ const POOL_GLSL = HANDMESH.HAND_POOL_GLSL || 'float hsPool(vec3 p) { return 1.0;
 const floorColor = (hex) => { const c = new THREE.Color(hex || '#3b3a38').multiplyScalar(FLOOR.k), m = new THREE.Color(FLOOR.min), [r, g, b] = FLOOR.tint; return c.setRGB(Math.max(c.r * r, m.r), Math.max(c.g * g, m.g), Math.max(c.b * b, m.b)); };
 // Walnut grain on a material (the floor and the key slip): its colour changed by up to `amp` either way along world
 // coordinates `uv` (GLSL, of vGW, the world point); with `pool` (an unlit material), the pool of light round the hands
-// too, its share far from them raised by `pool` toward 1 (lit materials take the pool with the key light, handReceiver).
+// too, its share far from them raised by `pool` toward 1 (lit materials take the pool with the key light, handReceiver),
+// and Side light's fade into the dark (hsSide; lit materials take it with the key light too).
 function woodGrain(m, name, amp, uv, pool = null) {
   m.onBeforeCompile = (sh) => {
-    if (pool != null) for (const k of ['uPool', 'uPoolK', 'uPoolZ']) sh.uniforms[k] = POOL_U[k];
+    if (pool != null) for (const k of ['uPool', 'uPoolK', 'uPoolZ', 'uSideF', 'uSideG']) sh.uniforms[k] = k.startsWith('uSide') ? SIDE_U[k] : POOL_U[k];
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;' + GRAIN_GLSL + (pool != null ? POOL_GLSL : ''))
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;' + GRAIN_GLSL + (pool != null ? POOL_GLSL + SIDE_GLSL : ''))
       .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb *= max(0.0, 1.0 + ${(2 * amp).toFixed(3)} * walnut(${uv}))${pool != null ? ` * (1.0 - (1.0 - hsPool(vGW)) * ${(1 - pool).toFixed(3)})` : ''};`);
+        diffuseColor.rgb *= max(0.0, 1.0 + ${(2 * amp).toFixed(3)} * walnut(${uv}))${pool != null ? ` * (1.0 - (1.0 - hsPool(vGW)) * ${(1 - pool).toFixed(3)}) * hsSide()` : ''};`);
   };
   m.customProgramCacheKey = () => `wood-${name}-${amp}-${pool}`;
   return m;
@@ -512,7 +601,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const cs = [];
   for (let p = 24; p <= C8; p += 12) if (p >= lo && p <= hi) cs.push(KX[p] - 0.5);
   const wallU = { uA: { value: new THREE.Color(style.wall[0]) }, uB: { value: new THREE.Color(style.wall[1]) }, uLine: { value: new THREE.Color(style.line) },
-    uTime: { value: 0 }, uPedal: { value: 0 }, uEnergy: { value: 0 }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uBase: { value: new THREE.Vector3(0, Y0, PLANE_Z) }, uC: { value: [...cs, ...Array(16).fill(0)].slice(0, 16) }, uNC: { value: Math.min(16, cs.length) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
+    uTime: { value: 0 }, uPedal: { value: 0 }, uEnergy: { value: 0 }, uBgK: { value: 1 }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uBase: { value: new THREE.Vector3(0, Y0, PLANE_Z) }, uC: { value: [...cs, ...Array(16).fill(0)].slice(0, 16) }, uNC: { value: Math.min(16, cs.length) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(400, 200).translate(0, 100, 0), new THREE.ShaderMaterial({ uniforms: wallU,
     vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: WALL_FRAG, depthWrite: true }));
@@ -609,28 +698,36 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     return Math.max(JELLY.min, Math.min(w, gap * JELLY.gap));
   });
   const handLin = (h) => { const c = new THREE.Color(h); return c.multiplyScalar(1 / Math.max(c.r, c.g, c.b, 1e-4)); };   // (at full strength)
-  const jellyU = { uTime: noteU.uTime, uSpeed: noteU.uSpeed, uTop: noteU.uTop, uGain: noteU.uGain, uUp: noteU.uUp, uN: noteU.uN, uBase: noteU.uBase,
+  // (in "Sheet music + hands" the jellyfish have their own top, speed and fade, set by sheetJelly for the space between
+  // the keys and the music; in "Keys + hands" they share the bars')
+  const jellyU = { uTime: noteU.uTime, uSpeed: combined ? { value: 8 } : noteU.uSpeed, uTop: combined ? { value: 20 } : noteU.uTop, uTopB: { value: new THREE.Vector2(3.0, 0.5) }, uLead: { value: 1.5 }, uGain: combined ? { value: JELLY.sheet.gain } : noteU.uGain, uJS: { value: new THREE.Vector2(combined ? JELLY.sheet.scale : 1, combined ? JELLY.sheet.alpha : 0.42) }, uUp: noteU.uUp, uN: noteU.uN, uBase: noteU.uBase,
     uHandR: { value: handLin(opts.handColors?.[0] || style.right[2]) }, uHandL: { value: handLin(opts.handColors?.[1] || style.left[2]) },
     uWarm: { value: C(JELLY.warm) }, uDeep: { value: C(JELLY.deep) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
+  // (their path from the note to the key in "Sheet music + hands", falling: JELLY_VERT SHEET, set each frame by sheetJelly)
+  const pathA = combined ? new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4).setUsage(THREE.DynamicDrawUsage) : null;
+  if (pathA) geo.setAttribute('iPath', pathA);
   const premul = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
   const jelly = new THREE.Mesh(geo, new THREE.ShaderMaterial({ defines: {}, uniforms: jellyU, vertexShader: JELLY_VERT, fragmentShader: JELLY_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...premul }));
   jelly.frustumCulled = false; jelly.renderOrder = 3;
-  scene.add(jelly);
+  // (in "Sheet music + hands" they are drawn in a pass of their own, over the whole picture: sheetJelly, stage.js)
+  const jellyScene = combined ? new THREE.Scene() : null;
+  (jellyScene || scene).add(jelly);
   const pg = new THREE.InstancedBufferGeometry(), pq = new THREE.PlaneGeometry(1, 1);
   pg.index = pq.index; pg.setAttribute('position', pq.getAttribute('position'));
   { const a = new Float32Array(JELLY.plankton * 4); for (let i = 0; i < JELLY.plankton; i++) for (let k = 0; k < 4; k++) a[i * 4 + k] = rnd(i + 0.5, k * 13.7 + 2.1); pg.setAttribute('iS', new THREE.InstancedBufferAttribute(a, 4)); }
   pg.instanceCount = JELLY.plankton;
-  const plU = { uTime: noteU.uTime, uTop: noteU.uTop, uGain: noteU.uGain, uUp: noteU.uUp, uN: noteU.uN, uBase: noteU.uBase, uHandR: jellyU.uHandR, uHandL: jellyU.uHandL,
+  const plU = { uTime: noteU.uTime, uTop: jellyU.uTop, uGain: noteU.uGain, uUp: noteU.uUp, uN: noteU.uN, uBase: noteU.uBase, uHandR: jellyU.uHandR, uHandL: jellyU.uHandL,
     uX0: { value: x0 - 6 }, uXW: { value: width + 12 }, uB: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uK: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
   const plankton = new THREE.Mesh(pg, new THREE.ShaderMaterial({ uniforms: plU, vertexShader: PLANKTON_VERT, fragmentShader: PLANKTON_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...premul }));
   plankton.frustumCulled = false; plankton.renderOrder = 2;
-  scene.add(plankton);
+  (jellyScene || scene).add(plankton);
   let noteLook = NOTE_LOOKS.includes(opts.noteLook) ? opts.noteLook : 'bars';
+  const setDefine = (m, k, on) => { if (!!m.defines[k] !== on) { if (on) m.defines[k] = 1; else delete m.defines[k]; m.needsUpdate = true; } };
   const setNoteLook = (v) => {
     noteLook = NOTE_LOOKS.includes(v) ? v : 'bars';
-    notes.visible = notesOn && noteLook === 'bars'; jelly.visible = plankton.visible = notesOn && noteLook !== 'bars';
-    const rise = noteLook === 'rise';   // (the same shader, RISE defined)
-    if (!!jelly.material.defines.RISE !== rise) { if (rise) jelly.material.defines.RISE = 1; else delete jelly.material.defines.RISE; jelly.material.needsUpdate = true; }
+    notes.visible = notesOn && noteLook === 'bars'; jelly.visible = plankton.visible = (notesOn || combined) && noteLook !== 'bars';
+    setDefine(jelly.material, 'RISE', noteLook === 'rise');   // (the same shader, RISE defined)
+    setDefine(jelly.material, 'SHEET', combined && noteLook === 'jelly');   // (falling from the notes on the page)
   };
   setNoteLook(noteLook);
 
@@ -667,6 +764,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
         else if (handLook === 'skin') Object.assign(mesh.material, { envMap: scene.environment, envMapIntensity: light.side ? SIDE.skinEnv : COMB_LIGHT.skinEnv });
       }
       else if (handLook === 'porcelain') mesh.material.color.set(PORC_KEYS);
+      else if (handLook === 'glass') Object.assign(mesh.material, { transmission: GLASS_KEYS.T, envMap: scene.environment, envMapIntensity: GLASS_KEYS.env });
     });
   };
   tuneHands();
@@ -888,8 +986,10 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     camera.lookAt(x, camera.position.y - Math.sin(e), camera.position.z - Math.cos(e));
     return s;
   }
+  let lens = null; // (the "Keys + hands" lens, o.lens: its height in degrees; null: KEYS_CAM.fov)
   function placeCamera(camera) {
     if (combined) Object.assign(view, camera.aspect < 1.5 ? COMB_CAM.tall : COMB_CAM.wide);
+    else view.fov = lens || KEYS_CAM.fov;
     if (camera.fov !== view.fov) { camera.fov = view.fov; camera.updateProjectionMatrix(); }
     const vf = (camera.fov / 2) * Math.PI / 180, hf = Math.atan(Math.tan(vf) * camera.aspect);
     const e = view.elev * Math.PI / 180;
@@ -944,13 +1044,44 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   // o.flash, o.powder: how strong the flash and the powder (here the embers) at a struck key are, as multiples of their
   // usual strength (stage.js, from the Look tab's sliders; 1 by default; 0 none). o.side: Side light's fade into the
   // dark, drawn here on the lamp's light only ({ right, gamma, dark, from: [a, b], w, h }: stage.js SIDE_FADE; none in
-  // Room light, and in "Sheet music + hands", where stage.js fades the whole picture)
+  // Room light; in "Sheet music + hands" too since 29 Nov, as on its paper, paper.js SIDE_GLSL)
   const pick = (v) => (combined ? v[0] : v[1]), BG = pick([BURST.glow.comb, BURST.glow.keys]), BT = pick([BURST.tint.comb, BURST.tint.keys]);
   const litCol = combined ? handCol : handCol.map(lightOf);   // (the light each hand's keys give: lightOf)
   const tintCol = handCol.map((c) => c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b, 1e-4)));   // (each hand's colour at full strength)
   const whiteHot = [C(style.right[3]), C(style.left[3])];
+  let litPress = [];   // (the lit keys of the last render, for sheetJelly)
+  // the plankton's light: the 24 jellyfish nearest the keys (their bells) and the five brightest keys' bursts (lit); top,
+  // speed: the jellyfish's top and speed on their plane; heads: in "Sheet music + hands", falling, the bells as they
+  // swim from their notes ([x, height, strength, hand], sheetJelly)
+  function planktonLights(t, top, speed, lit, heads = null) {
+    const B = plU.uB.value, K = plU.uK.value;
+    let b = 0;
+    if (noteLook === 'rise') {
+      // the youngest jellyfish (the nearest the keys): back from the last note struck
+      let lo = 0, hi = list.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].onset <= t) lo = m + 1; else hi = m; }
+      for (let i = lo - 1; i >= 0 && b < B.length; i--) {
+        const n = list[i], age = t - n.onset;
+        if (age > (top + 3) / (speed * JELLY.rise) + 1) break;
+        const ap = speed * swimJS(age, rnd(i, n.pitch));   // (the note's seed, as iSeed)
+        if (ap > top) continue;
+        B[b++].set(KX[n.pitch], ap + 0.3, (0.35 + 0.35 * (n.vel ?? 0.7)) * (1 + 2 * Math.exp(-age / 0.09)) * Math.min(1, (top - ap) / 2.5), handOf(n));
+      }
+    } else if (heads) {
+      for (const [x, y, w, hand] of heads) { if (b >= B.length) break; B[b++].set(x, y + 0.3, w, hand); }
+    } else
+    for (let i = first; i < list.length && b < B.length; i++) {
+      const n = list[i], yb = (n.onset - t) * speed;
+      if (yb > top) break;
+      const age = t - n.onset; if (age > 0.25) continue;
+      B[b++].set(KX[n.pitch], Math.max(yb, 0) + 0.3, (0.35 + 0.35 * (n.vel ?? 0.7)) * (age > 0 ? 1 + 2 * Math.exp(-age / 0.08) : 1) * Math.min(1, (top - yb) / 2.5), handOf(n));
+    }
+    for (; b < B.length; b++) B[b].set(0, 0, 0, 0);
+    K.forEach((v, j) => { const h = lit[j]; if (h) v.set(KX[h[0]], 0.3, 0.8 * h[1].burst + 0.15 * h[1].hold, h[1].hand); else v.set(0, 0, 0, 0); });
+  }
   function render(t, camera, o = {}) {
-    camT = t;
+    camT = t; lens = o.lens > 0 ? o.lens : null;
+    if (o.bgK != null && o.bgK !== bgK) setBackground(o.bgK);
     placeCamera(camera);
     const FM = Math.max(0, o.flash ?? 1), PM = Math.max(0, o.powder ?? 1);
     const sd = o.side;
@@ -1015,31 +1146,9 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     for (; fi < flares.length; fi++) flares[fi].visible = false;
     // (the brightest lit keys, for what reflects them: stage.js, float.js)
     litNow = lit.slice(0, 5).map(([p, s]) => ({ pitch: p, heat: s.heat, color: handCol[s.hand] }));
-    // the plankton's light: the 24 jellyfish nearest the keys (their bells) and the five brightest keys' bursts
-    if (plankton.visible) {
-      const B = plU.uB.value, K = plU.uK.value, top = noteU.uTop.value;
-      let b = 0;
-      if (noteLook === 'rise') {
-        // the youngest jellyfish (the nearest the keys): back from the last note struck
-        let lo = 0, hi = list.length;
-        while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].onset <= t) lo = m + 1; else hi = m; }
-        for (let i = lo - 1; i >= 0 && b < B.length; i--) {
-          const n = list[i], age = t - n.onset;
-          if (age > (top + 3) / (speed * JELLY.rise) + 1) break;
-          const ap = speed * swimJS(age, rnd(i, n.pitch));   // (the note's seed, as iSeed)
-          if (ap > top) continue;
-          B[b++].set(KX[n.pitch], ap + 0.3, (0.35 + 0.35 * (n.vel ?? 0.7)) * (1 + 2 * Math.exp(-age / 0.09)) * Math.min(1, (top - ap) / 2.5), handOf(n));
-        }
-      } else
-      for (let i = first; i < list.length && b < B.length; i++) {
-        const n = list[i], yb = (n.onset - t) * speed;
-        if (yb > top) break;
-        const age = t - n.onset; if (age > 0.25) continue;
-        B[b++].set(KX[n.pitch], Math.max(yb, 0) + 0.3, (0.35 + 0.35 * (n.vel ?? 0.7)) * (age > 0 ? 1 + 2 * Math.exp(-age / 0.08) : 1) * Math.min(1, (top - yb) / 2.5), handOf(n));
-      }
-      for (; b < B.length; b++) B[b].set(0, 0, 0, 0);
-      K.forEach((v, j) => { const h = lit[j]; if (h) v.set(KX[h[0]], 0.3, 0.8 * h[1].burst + 0.15 * h[1].hold, h[1].hand); else v.set(0, 0, 0, 0); });
-    }
+    // the plankton's light (in "Sheet music + hands": sheetJelly, after this, for the same t)
+    if (plankton.visible && !combined) planktonLights(t, noteU.uTop.value, speed, lit);
+    litPress = lit;
     // the light a lit key throws round it (the five brightest): its held glow's and its burst's (BURST.light, held)
     flashes.forEach((l, i) => {
       const h = lit[i];
@@ -1088,8 +1197,55 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     return { energy };
   }
 
+  // ---- "Sheet music + hands": the jellyfish (Notes: Jellyfish falling or rising) in a pass of their own over the whole
+  // picture, after render() for the same t (stage.js): cam, the keys' camera stretched up over the paper (its picture
+  // is the whole picture, the keys' part where render() drew them); o.topY, o.fadeY: where a rising one is gone and where
+  // it starts to fade (shares of the picture's height from the bottom: below the music); o.from(n): the note's place on
+  // the page now (shares of the picture, or null); o.lead: the s a falling one takes from its note to its key. A rising
+  // one reaches the top in about SHEET_RISE s (on average: its speed is JELLY.rise of the one set here). Returns the
+  // scene to draw, or null.
+  const SHEET_RISE = 3.2;
+  const ray2 = new THREE.Raycaster(), plane2 = new THREE.Plane(), ndc2 = new THREE.Vector2(), hit2 = new THREE.Vector3(), P2 = [0, 0];
+  const onPlane = (cam, x, y) => { ndc2.set(2 * x - 1, 2 * y - 1); ray2.setFromCamera(ndc2, cam); if (!ray2.ray.intersectPlane(plane2, hit2)) return null; P2[0] = hit2.x; P2[1] = hit2.sub(base).dot(tiltUp); return P2; };
+  const maxDur = list.reduce((m, n) => Math.max(m, n.dur), 0), jwA = geo.getAttribute('iJW').array, KEEP = JELLY.endFade + 0.4;
+  function sheetJelly(t, cam, o) {
+    if (!jellyScene || noteLook === 'bars') return null;
+    plane2.setFromNormalAndCoplanarPoint(tiltN, base);
+    const top = onPlane(cam, 0.5, o.topY)?.[1] ?? 20, fade = onPlane(cam, 0.5, o.fadeY)?.[1] ?? top * 0.6;
+    jellyU.uTime.value = t; jellyU.uTop.value = top; jellyU.uTopB.value.set(Math.max(0.5, top - fade), 0); jellyU.uLead.value = o.lead;
+    let heads = null;
+    if (noteLook === 'rise') jellyU.uSpeed.value = top / (SHEET_RISE * JELLY.rise);
+    else {
+      // falling: each jellyfish from its note on the page (where it is now, as the music travels) to its key, leaving it
+      // gently and quicker as it nears the key, its tentacles reaching back toward the note, never longer than the way
+      // it has come; once struck, upright on its key (JELLY_VERT SHEET; notes without a printed head: from straight above
+      // the key, at the top)
+      heads = [];
+      const A = pathA.array, lead = o.lead, t0 = t - KEEP - maxDur;
+      let lo = 0, hi = list.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].onset < t0) lo = m + 1; else hi = m; }
+      for (let i = lo; i < list.length; i++) {
+        const n = list[i], age = t - n.onset;
+        if (age < -lead - 0.05) break;
+        if (age > n.dur + KEEP) continue;
+        const kx = KX[n.pitch], f = o.from(n), q = f ? onPlane(cam, f.x, f.y) : null;
+        const nx = q ? q[0] : kx, ns = Math.max(q ? q[1] : top, 0.5), D = Math.hypot(nx - kx, ns), jw = jwA[i];
+        const e = clamp01(1 + age / lead) ** 1.4;
+        const hx = age < 0 ? nx + (kx - nx) * e : kx, hs = age < 0 ? ns * (1 - e) : 0;
+        let ang = Math.atan2(ns, nx - kx);
+        if (age > 0) { const k = Math.min(1, age / 0.35); ang += (Math.PI / 2 - ang) * k * k * (3 - 2 * k); }
+        const L = Math.min(Math.max(n.dur * D / lead, jw * 1.95 + 0.2), age < 0 ? D * e : D);
+        A[i * 4] = hx; A[i * 4 + 1] = hs; A[i * 4 + 2] = ang; A[i * 4 + 3] = L;
+        if (age < 0.25 && heads.length < 24) heads.push([hx, hs, (0.35 + 0.35 * (n.vel ?? 0.7)) * (age > 0 ? 1 + 2 * Math.exp(-age / 0.08) : clamp01((1 + age / lead) / 0.3)), handOf(n)]);
+      }
+      pathA.needsUpdate = true;
+    }
+    if (plankton.visible) planktonLights(t, top, jellyU.uSpeed.value, litPress, heads);
+    return jellyScene;
+  }
+
   function dispose() {
-    scene.traverse((o) => { o.geometry?.dispose?.(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); });
+    for (const sc of [scene, jellyScene]) sc?.traverse((o) => { o.geometry?.dispose?.(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); });
     [keyLight, handSun].forEach((l) => l && l.dispose());   // (their shadow maps)
   }
   // where a key meets the line the notes come down to (world), for the light between the sheet and the keys
@@ -1100,9 +1256,18 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const topEdge = (out = new THREE.Vector3()) => out.set(cx, Y0 - 0.05, PLANE_Z - 0.37);
   const place = (t, camera) => { const keep = camT; camT = t; placeCamera(camera); camT = keep; return camera; };
   // a different paper under "Sheet music + hands": the floor takes its colour
-  const setFloor = (hex) => { if (floorMat) floorMat.color.copy(floorColor(hex)); };
+  let floorHex = opts.floor, bgK = 1;
+  const setFloor = (hex) => { floorHex = hex; if (floorMat) floorMat.color.copy(floorColor(hex)).multiplyScalar(bgK); };
+  // the background's darkness (stage.js BACKGROUNDS: 1 as designed, 0 pitch black): the wall behind the falling notes,
+  // the scene's own background and the floor under the keys in "Sheet music + hands"; the keys, hands and their light
+  // stay as they are
+  function setBackground(k) {
+    bgK = Math.max(0, Math.min(1, Number(k) || 0)); wallU.uBgK.value = bgK;
+    if (!combined) scene.background = new THREE.Color(style.wall[1]).multiplyScalar(bgK);
+    setFloor(floorHex);
+  }
   // the dark sleeves over the forearms (skin and porcelain hands), on unless opts.sleeves is false
   const setSleeves = (on) => { HANDMESH.HAND_FX?.setSleeves?.(on !== false); };
   setSleeves(opts.sleeves);
-  return { scene, render, dispose, camDbg, poolAt, backdrop: backU, bloom: [0.55, 0.5, 0.85], setHandLook: (id) => { handLook = id; if (handDraw) { handDraw.setLook(id); tuneHands(); } if (handSun) handSun.shadow.intensity = id === 'glass' ? 0.35 : 1; }, setSleeves, setLight, setKeyLine, setNoteLook, lit: () => litNow, setPianoPos: (v) => { wristZ = PIANO_POS[v] || PIANO_POS.lower; }, keyPoint, topEdge, place, setFloor, handOf, handColors: () => handCol, list, hands, played: (n) => (hands ? hands.played.get(n) || null : { on: n.onset, off: n.onset + n.dur }) };
+  return { scene, render, dispose, camDbg, poolAt, backdrop: backU, bloom: [0.55, 0.5, 0.85], setHandLook: (id) => { handLook = id; if (handDraw) { handDraw.setLook(id); tuneHands(); } if (handSun) handSun.shadow.intensity = id === 'glass' ? 0.35 : 1; }, setSleeves, setLight, setKeyLine, setNoteLook, sheetJelly, lit: () => litNow, setPianoPos: (v) => { wristZ = PIANO_POS[v] || PIANO_POS.lower; }, keyPoint, topEdge, place, setFloor, handOf, handColors: () => handCol, list, hands, played: (n) => (hands ? hands.played.get(n) || null : { on: n.onset, off: n.onset + n.dur }) };
 }

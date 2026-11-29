@@ -589,6 +589,23 @@ export const FINISHES = [
   { id: 'jade', name: 'Jade', best: 'dark', desc: 'Polished deep green jade: softly glossy, glowing a little from within where the lights pass.', chip: 'radial-gradient(75% 75% at 32% 26%, #e6f3ea 0%, #3f9a6a 12%, #1d5a3a 38%, #0f3a24 72%, #2a7a52 100%)',
     dark: { name: 'Pale jade', desc: 'Pale celadon jade: soft and waxy, glowing a little from within where the lights pass.', chip: 'radial-gradient(75% 75% at 32% 26%, #fbfdf7 0%, #cfe2cb 16%, #a9c6a4 45%, #7fa684 80%, #93bd9b 100%)' } },
 ];  // (chip: how its button shows it)
+// With dark notes on a dark paper (DARKINK) a finish whose middle tone is kept deep shows that in its button too
+// (deepChip): every colour of its chip taken to `deep` of its light (linear), as the notes are, and its highlight (the
+// first stop, when it is near white) to the square root of that, as the lamp's glint on the darkened notes stays brighter.
+{
+  const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), srgb = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+  const hex = (h, k) => '#' + [1, 3, 5].map((i) => Math.round(255 * srgb(k * lin(parseInt(h.slice(i, i + 2), 16) / 255))).toString(16).padStart(2, '0')).join('');
+  for (const f of FINISHES) {
+    const kd = DARKINK.deep[f.id];
+    if (!kd || kd >= 1) continue;
+    let first = true;
+    f.deepChip = f.chip.replace(/#[0-9a-fA-F]{6}\b/g, (h) => {
+      const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), hi = first && 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.8;
+      first = false;
+      return hex(h, hi ? Math.sqrt(kd) : kd);
+    });
+  }
+}
 export const FINISH_DEFAULT = 'matte';
 // The finishes other than matte ink round every symbol off (a deeper bevel, cut into the outline so the symbol keeps
 // its size), so each small notehead or beam catches a little of the room: a highlight on its near edge, the lit paper
@@ -727,6 +744,20 @@ float lampAt(vec3 w, float D) {
 }
 #endif
 `;
+// Side light in "Sheet music + hands" (stage.js SIDE_FADE; o.side): the lamp's light on the paper, the lines and the 3D
+// pieces fading across the picture from the lamp's side into the dark, drawn here in each material so that what gives
+// light of its own (the lit notes, their halos, the balls, trails and sparks, and the glows' light on the pieces) still
+// shines out of the dark side. uSdF = (light from the right, gamma, darkness, -), uSdG = (fade from, to, picture width,
+// -); as stage.js SIDE_FADE and handmesh.js HAND_SIDE_GLSL. Compiled in (SIDE_FADE) only while Side light is on.
+const SIDE_GLSL = `
+#ifdef SIDE_FADE
+uniform vec4 uSdF, uSdG;
+float sideKeep() {
+  float u = gl_FragCoord.x / max(uSdG.z, 1.0); if (uSdF.x > 0.5) u = 1.0 - u;
+  return pow(max(1.0 - uSdF.z * smoothstep(uSdG.x, uSdG.y, u), 0.0), uSdF.y);
+}
+#endif
+`;
 const PAPER_VERT = `
 uniform vec2 uOrigin;
 varying vec3 vW; varying vec4 vClip; varying vec2 vP;
@@ -792,13 +823,13 @@ vec3 crackShade(vec3 base, vec3 w, float age, float hand) {
 // light trails throw on the paper (the light map, over the same window); uPool = (the balls' pool brightness, the
 // height added to a ball's own for its pool, the soft limit of all the pools together).
 const PAPER_FRAG = `
-uniform vec3 uCam, uLamp, uTintNear, uTintFar, uKey; uniform float uVn, uDn, uLam, uCap, uFade;
+uniform vec3 uCam, uLamp, uTintNear, uTintFar, uKey; uniform float uVn, uDn, uLam, uCap, uFade, uBgK; // uBgK: the background darkness (o.bgK; 1 as lit, 0 pitch black: a dark paper only)
 uniform sampler2D uTex, uMask, uMaskSoft, uLight; uniform vec2 uTile; uniform vec4 uLook, uShade, uMaskBox; uniform vec3 uPool;
 // The balls: uBall = (x, height, z, radius; 0 = none), uBallColor = the colour their reflection takes, uPoolColor =
 // the colour of the light they throw; uRefl = (brightness, gloss in radians, -, sideways narrowing).
 uniform vec4 uBall[2], uRefl; uniform vec3 uBallColor[2], uPoolColor[2];
 uniform float uAccOn; uniform vec2 uAccK; uniform vec4 uAccA[2], uAccP[4], uRing[16]; uniform vec2 uBand[2]; uniform vec3 uAccC[2];
-varying vec3 vW; varying vec4 vClip; varying vec2 vP;${SHADE_GLSL}${LAMP_GLSL}
+varying vec3 vW; varying vec4 vClip; varying vec2 vP;${SHADE_GLSL}${LAMP_GLSL}${SIDE_GLSL}
 #if defined(DARK_PAPER) || defined(MARBLE)
 uniform vec4 uDark, uGW[${GLOWS}]; uniform vec3 uGC[${GLOWS}], uSheenC; // uDark = (pool share, corner light share, sheen, room sheen); uSheenC = the room sheen's colour (the paper's own peak light); the glows as lamps (world; see LINE_FRAG)
 #endif
@@ -896,6 +927,10 @@ void main() {
   float csh = cornerShade(uv, -vW.z);
   col *= shadeLeft(csh);
 #endif
+#ifdef SIDE_FADE
+  float sdk = sideKeep();
+  col *= sdk;                                                    // (Side light: the lamp's light fading into the dark)
+#endif
   // The glows' light: the pools of the lit notes and light trails (above), and of each ball, as from a small lamp at
   // its height (plus uPool.y); all of them together held under uPool.z (softly), tinted by the paper, which takes it in.
   for (int i = 0; i < 2; i++) {
@@ -962,7 +997,11 @@ void main() {
   { // and the satin's own faint sheen of the dim room: strongest at grazing angles (Fresnel), so on the far paper,
     // brighter toward the horizon and broken by the grain
     float fr = pow(1.0 - max(dot(N, -V), 0.0), 5.0), room = 0.35 + 0.65 * exp(-max(reflect(V, N).y, 0.0) / 0.4);
-    col += uSheenC * tone * (uDark.w * fr * room * (1.0 - ao));
+    col += uSheenC * tone * (uDark.w * fr * room * (1.0 - ao))
+#ifdef SIDE_FADE
+      * sdk
+#endif
+      ;
   }
 #endif
 #ifdef CORNER_SHADE
@@ -971,7 +1010,7 @@ void main() {
     col *= 1.0 + tp * uCS.w * 2.2 / (255.0 * pow(l, 0.4545)) * smoothstep(0.0, 0.05, csh);
   }
 #endif
-  gl_FragColor = vec4(col * uFade, 1.0);
+  gl_FragColor = vec4(col * uFade * uBgK, 1.0);
 }`;
 // The shadow mask: each raised piece (and each ball) drawn from straight above after sliding every point of it along
 // the key light down onto the paper (uKey: toward the light; uBox as uMaskBox), so what is drawn is its shadow. r: how
@@ -1043,12 +1082,15 @@ void main() {
 // the wire; uGlint = brightness, sharpness, the lamp's size softening it close by).
 const LINE_FRAG = `
 uniform vec3 uColor, uCam, uLamp; uniform float uFar0, uFar1, uFarFade, uOpacity, uMax; uniform vec4 uGW[${GLOWS}]; uniform vec3 uGC[${GLOWS}]; uniform vec2 uGlint;
-varying float vAlpha, vAcross, vHalf; varying vec3 vW, vT;${LAMP_GLSL}
+varying float vAlpha, vAcross, vHalf; varying vec3 vW, vT;${LAMP_GLSL}${SIDE_GLSL}
 void main() {
   float a = vAlpha * clamp(vHalf + 0.5 - abs(vAcross), 0.0, 1.0) * uOpacity * (1.0 - uFarFade * smoothstep(uFar0, uFar1, distance(vW, uCam)));
   vec3 col = uColor, Vv = normalize(uCam - vW), T = normalize(vT);
 #ifdef DARK_PAPER
   col *= lampAt(vW, distance(vW, uLamp));                        // light ink on dark paper: lit by the lamp's pool
+#endif
+#ifdef SIDE_FADE
+  col *= sideKeep();                                             // (Side light)
 #endif
   float b = dot(T, Vv), sb = sqrt(max(1.0 - b * b, 0.0));
   for (int i = 0; i < ${GLOWS}; i++) {
@@ -1145,7 +1187,7 @@ const GL_DECL = `uniform vec4 uGL[${GLOWS}]; uniform vec3 uGLC[${GLOWS}]; unifor
 // The corner shade on the 3D pieces: the share of the lamp's light (direct and from the room) that reaches them where
 // they are in the picture (gl_FragCoord x uCSR, its size's inverse) and on the page (their place in view space through
 // uCSV, the camera's world matrix), right after three.js's own lights.
-const SHADE_DECL = '#ifdef CORNER_SHADE\nuniform vec2 uCSR;\n#endif\n#if defined(CORNER_SHADE) || defined(DARK_PAPER)\nuniform mat4 uCSV;\n#endif\n#ifdef DARK_PAPER\nuniform vec3 uLamp;\n#endif' + SHADE_GLSL + LAMP_GLSL;
+const SHADE_DECL = '#ifdef CORNER_SHADE\nuniform vec2 uCSR;\n#endif\n#if defined(CORNER_SHADE) || defined(DARK_PAPER)\nuniform mat4 uCSV;\n#endif\n#ifdef DARK_PAPER\nuniform vec3 uLamp;\n#endif' + SHADE_GLSL + LAMP_GLSL + SIDE_GLSL;
 const SHADE_HOOK = `
 #ifdef CORNER_SHADE
  {
@@ -1168,6 +1210,18 @@ const SHADE_HOOK = `
 #endif
 #ifdef USE_SHEEN
    sheenSpecularDirect *= lk; sheenSpecularIndirect *= li;
+#endif
+ }
+#endif
+#ifdef SIDE_FADE
+ { // Side light: the lamp's and the room's light fading into the dark (not the glows' light, added next)
+   float sk = sideKeep();
+   reflectedLight.directDiffuse *= sk; reflectedLight.directSpecular *= sk; reflectedLight.indirectDiffuse *= sk; reflectedLight.indirectSpecular *= sk;
+#ifdef USE_CLEARCOAT
+   clearcoatSpecularDirect *= sk; clearcoatSpecularIndirect *= sk;
+#endif
+#ifdef USE_SHEEN
+   sheenSpecularDirect *= sk; sheenSpecularIndirect *= sk;
 #endif
  }
 #endif`;
@@ -1771,6 +1825,8 @@ export function buildPaper(T, tools, piece, opts = {}) {
   const csU = { uCS: { value: new THREE.Vector4() }, uCSD: { value: new THREE.Vector4(0, 0, 1, 0) }, uCSA: { value: new THREE.Vector4(16 / 9, 1, 1, 0) }, uCSM: { value: new THREE.Vector4(...DARKNESS.music) }, uCSR: { value: new THREE.Vector2(1 / 1280, 1 / 720) }, uCSV: { value: new THREE.Matrix4() } };
   // dark paper (DARK): the lamp's pool (see LAMP_GLSL), shared by the paper, the lines and the 3D pieces
   const lampU = { uLamp: { value: new THREE.Vector3() }, uLampA: { value: new THREE.Vector4(1, 40, 38, 1) }, uSpot: { value: new THREE.Vector4(0, 0, 0, 1) }, uSpotB: { value: 1 } };
+  // Side light's fade (SIDE_GLSL; o.side), shared by the paper, the lines and the 3D pieces
+  const sideU = { uSdF: { value: new THREE.Vector4(0, 1, 1, 0) }, uSdG: { value: new THREE.Vector4(0.1, 0.95, 1280, 0) } };
   const glU = { uGL: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) }, uGLC: { value: Array.from({ length: GLOWS }, () => new THREE.Vector3()) } };
   const shineU = { uShine: { value: new THREE.Vector4(0, SHINE.rough[0], SHINE.dome, 0) }, uGLS: { value: new Float32Array(GLOWS) } }; // (the notes' shine: set each frame)
   const glowU = { uTime: { value: -1e9 }, uFade: { value: 1 }, uCore: { value: looks.map((l) => l.core) } };
@@ -1800,7 +1856,7 @@ export function buildPaper(T, tools, piece, opts = {}) {
     const T = m.userData.T, maxOf = () => m.userData.max ?? FX.max ?? FINISH.matte.max; // (read when compiled: a dark paper may change it)
     m.onBeforeCompile = (sh) => {
       const max = maxOf();
-      Object.assign(sh.uniforms, glU, csU, lampU, shineU, appU);
+      Object.assign(sh.uniforms, glU, csU, lampU, shineU, appU, sideU);
       sh.vertexShader = APP_V + sh.vertexShader.replace('#include <begin_vertex>', APP_BEGIN);
       if (crack) { // (CRACKS: the world place, for the cracks)
         Object.assign(sh.uniforms, crackU);
@@ -1858,18 +1914,26 @@ export function buildPaper(T, tools, piece, opts = {}) {
   let darkInkIn = false, darkInk = false;
   const darkInkOn = (v) => { if (v === darkInkIn) return; darkInkIn = v; for (const m of crackMats) { if (v) m.defines.DARK_INK = ''; else delete m.defines.DARK_INK; m.needsUpdate = true; } };
   const raised = [face, chrome];
+  // The raised lettering (the title, the composer, the channel's name) has its own copies of the raised signs'
+  // materials, so that with dark notes on a dark paper it can stay pale (o.paleTitle: the dark paper's own light
+  // version, as without dark notes) while the clefs and signs in the music go dark with the notes.
+  const tFace = F ? hook(physical(F.face), 'paper-face-' + fid, { glints: F.glints }) : hook(new THREE.MeshStandardMaterial({ color: PAL.face, roughness: 0.1, metalness: 0, envMap: env, envMapIntensity: 1 }), 'paper-face-' + fid, { glints: null });
+  const tChrome = F ? hook(physical(F.wall), `paper-wall-${fid}`, { glints: F.glints }) : chromeMat('paper-chrome');
+  const lettering = [tFace, tChrome];
+  let paleTitle = false;
   const mirrorOf = (base) => { // drawn right after the paper (opaque pass, before everything else), adding light to it
     const m = base.clone();
     m.blending = THREE.AdditiveBlending; m.transparent = false; m.depthTest = false; m.depthWrite = false; m.roughness = Math.max(0.45, base.roughness);
     m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, sideU);
       sh.vertexShader = 'varying float vMirY;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 wp = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n wp = instanceMatrix * wp;\n#endif\n vMirY = (modelMatrix * wp).y; }');
-      sh.fragmentShader = 'varying float vMirY;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n gl_FragColor.rgb = min(gl_FragColor.rgb * ${MIRROR.k.toFixed(3)} * exp(vMirY / ${MIRROR.fall.toFixed(3)}), vec3(${MIRROR.cap.toFixed(3)}));`);
+      sh.fragmentShader = 'varying float vMirY;\n' + SIDE_GLSL + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n gl_FragColor.rgb = min(gl_FragColor.rgb * ${MIRROR.k.toFixed(3)} * exp(vMirY / ${MIRROR.fall.toFixed(3)}), vec3(${MIRROR.cap.toFixed(3)}));\n#ifdef SIDE_FADE\n gl_FragColor.rgb *= sideKeep();\n#endif`);
     };
     m.customProgramCacheKey = () => 'paper-mirror' + (base.isMeshPhysicalMaterial ? '-phys' : '');
     return m;
   };
-  const mirrored = [mirrorOf(face), mirrorOf(chrome)];
-  const paperU = { uCam: { value: new THREE.Vector3() }, uLamp: lampU.uLamp, uVn: { value: LIGHT.vNear }, uDn: { value: 40 }, uLam: { value: 38 }, uCap: { value: LIGHT.cap }, uFade: { value: 1 },
+  const mirrored = [mirrorOf(tFace), mirrorOf(tChrome)];
+  const paperU = { uCam: { value: new THREE.Vector3() }, uBgK: { value: 1 }, uLamp: lampU.uLamp, uVn: { value: LIGHT.vNear }, uDn: { value: 40 }, uLam: { value: 38 }, uCap: { value: LIGHT.cap }, uFade: { value: 1 },
     uTintNear: { value: new THREE.Vector3() }, uTintFar: { value: new THREE.Vector3() }, uKey: { value: new THREE.Vector3(0, 1, 0) }, uOrigin: { value: new THREE.Vector2() },
     uTex: { value: paperTexture(renderer) }, uTile: { value: new THREE.Vector2(1 / GRAIN.tile, 1 / GRAIN.toneTile) }, uLook: { value: new THREE.Vector4() },
     uShade: { value: new THREE.Vector4(SHADE.amb, SHADE.contact, SHADE.low, SHADE.high) }, uMask: { value: null }, uMaskSoft: { value: null }, uMaskBox: { value: new THREE.Vector4(0, 0, 1, 1) },
@@ -1879,6 +1943,7 @@ export function buildPaper(T, tools, piece, opts = {}) {
     uAccOn: { value: 0 }, uAccA: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uAccP: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
     uRing: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uBand: { value: CORNER.band.map(([a, b]) => new THREE.Vector2(a, b)) }, uAccC: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uAccK: { value: new THREE.Vector2(CORNER.max, CORNER.dim) }, ...csU, ...lampU, uDark: { value: new THREE.Vector4(1, 1, 0, 0) }, uSheenC: { value: new THREE.Vector3() },
     uMarble: { value: new THREE.Vector4() }, uMarbleK: { value: new THREE.Vector4() }, uMarbleU: { value: new THREE.Vector4(1, BOTTOM[1] - 2.5, TOP[0] + 2.5, 2.5) }, uVein: { value: new THREE.Vector3(1, 1, 1) } };
+  Object.assign(paperU, sideU);
   const paperMat = new THREE.ShaderMaterial({ uniforms: paperU, vertexShader: PAPER_VERT, fragmentShader: PAPER_FRAG, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   shadeMats.push(paperMat);
   // The corner shade is compiled in only while the corner light is on (CORNER_SHADE), so with it off every shader is
@@ -1888,7 +1953,7 @@ export function buildPaper(T, tools, piece, opts = {}) {
   // the thin lines: printed ink, or the finish's own colour; the glows' streaks along them (places in world space)
   const lineU = { uRes: { value: new THREE.Vector2(1280, 720) }, uMinPx: { value: 1.2 }, uColor: { value: new THREE.Color(paperTone.ink) }, uCam: paperU.uCam,
     uFar0: { value: 70 }, uFar1: { value: 130 }, uFarFade: { value: 0.35 }, uOpacity: { value: 1 }, uMax: { value: F ? F.wall.max : FX.max },
-    uGW: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) }, uGC: glU.uGLC, uGlint: { value: new THREE.Vector2(...FX.lineGlow) }, ...lampU };
+    uGW: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4()) }, uGC: glU.uGLC, uGlint: { value: new THREE.Vector2(...FX.lineGlow) }, ...lampU, ...sideU };
   Object.assign(paperU, { uGW: lineU.uGW, uGC: glU.uGLC }); // (the paper's satin sheen mirrors the glows on dark paper)
   let lineMax = lineU.uMax.value; // (the lines' own soft limit; the notes' shine may raise it toward SHINE.lineCap; a dark paper's version of the finish may change it)
   const lineMat = new THREE.ShaderMaterial({ uniforms: lineU, vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide });
@@ -1901,6 +1966,10 @@ export function buildPaper(T, tools, piece, opts = {}) {
   let appIn = false;
   const appearOn = (v) => { if (v === appIn) return; appIn = v; for (const m of [...appMats, lineMat]) { if (v) m.defines.APPEAR = ''; else delete m.defines.APPEAR; m.needsUpdate = true; } };
   Object.assign(lineU, { uApp: appU.uApp });
+  // Side light (SIDE_GLSL: o.side) compiles its fade into the paper, the lines and the 3D pieces (and the title's mirror
+  // image) only while it is on: in Room light every shader is exactly as it was.
+  let sideIn = false;
+  const sideOn = (v) => { if (v === sideIn) return; sideIn = v; for (const m of [...shadeMats, lineMat, ...mirrored]) { if (v) m.defines.SIDE_FADE = ''; else delete m.defines.SIDE_FADE; m.needsUpdate = true; } };
   let marbleIn = false;
   const marbleOn = (v) => { if (v === marbleIn) return; marbleIn = v; if (v) paperMat.defines.MARBLE = ''; else delete paperMat.defines.MARBLE; paperMat.needsUpdate = true; };
 
@@ -2153,7 +2222,7 @@ export function buildPaper(T, tools, piece, opts = {}) {
   // their extent in the world.
   // (opening: the title and the composer's name, which the opening shot fits itself, see openFit)
   function standing(geo, x, base, sink = 0, opening = false) {
-    const m = cast(new THREE.Mesh(geo, raised)); m.position.set(x, -sink, -base); printed.add(m);
+    const m = cast(new THREE.Mesh(geo, lettering)); m.position.set(x, -sink, -base); printed.add(m);
     if (opening) m.userData.opening = true;
     const r = new THREE.Mesh(geo, mirrored); r.position.set(x, sink, -base); r.scale.y = -1; r.renderOrder = -0.5; printed.add(r);
     if (!geo.boundingBox) geo.computeBoundingBox();
@@ -3570,12 +3639,12 @@ export function buildPaper(T, tools, piece, opts = {}) {
   const lampPos = new THREE.Vector3(), lampQ = new THREE.Quaternion(), lampPose = { ...pose }, focusAt = new THREE.Vector3(); // (the Steady pose for the lamp)
   const keyDir = new THREE.Vector3(), edgeDir = new THREE.Vector3(), point = new THREE.Vector3(), out = { focus: 50, range: 0, sky: false, point, dof: 0, focusZ: 0 };
   const inkLinear = new THREE.Color(F ? F.line : paperTone.ink), bp = new THREE.Vector3();
-  const faded = [...new Set([ink, headMat, restMat, face, chrome, fleck, pinMat, ...mirrored])];
+  const faded = [...new Set([ink, headMat, restMat, face, chrome, fleck, pinMat, tFace, tChrome, ...mirrored])];
   if (sh) paperU.uLight.value = sh.light.texture;
   // A paper colour (see PAPERS), straight into the uniforms and materials (no rebuild): its tints, texture, ink, and
   // the room the lacquer, chrome and finishes reflect.
   // (the finish's own settings for each of its parts, kept so that a light paper brings them back after a dark one)
-  const parts = F ? [[ink, 'ink'], [headMat, 'ink'], [restMat, 'ink'], [face, 'face'], [chrome, 'wall'], [fleck, 'fleck']] : [];
+  const parts = F ? [[ink, 'ink'], [headMat, 'ink'], [restMat, 'ink'], [face, 'face'], [chrome, 'wall'], [fleck, 'fleck'], [tFace, 'face', true], [tChrome, 'wall', true]] : []; // (true: the lettering, see paleTitle)
   if (F && pinMat !== chrome && !parts.some(([m]) => m === pinMat) && F.pin !== 'chrome') parts.push([pinMat, 'pin']);
   const own = parts.map(([m]) => ({ color: m.color.clone(), roughness: m.roughness, metalness: m.metalness, sheenColor: m.sheenColor.clone(), sheen: m.sheen, sheenRough: m.sheenRoughness, cc: m.clearcoat, ccr: m.clearcoatRoughness,
     iri: m.iridescence, iriIOR: m.iridescenceIOR, iriRange: [m.iridescenceThicknessMinimum, m.iridescenceThicknessMaximum], spec: m.specularIntensity, env: m.userData.env, max: m.userData.max }));
@@ -3605,21 +3674,24 @@ export function buildPaper(T, tools, piece, opts = {}) {
       const ik = dn ? DARKINK.ink : pt.ink, pale = dk && !dn; // (pale: the dark paper's light ink and pearl signs)
       ink.color.set(ik); headMat.color.set(ik); restMat.color.set(ik); inkLinear.set(dn ? DARKINK.line : dk ? dk.line : pt.ink);
       face.color.set(pale ? dk.face : PAL.face); face.roughness = pale ? dk.faceRough : 0.1;
+      const paleT = dk && (!dn || paleTitle); // (the lettering: pale with dark notes too when paleTitle)
+      tFace.color.set(paleT ? dk.face : PAL.face); tFace.roughness = paleT ? dk.faceRough : 0.1;
     } else {
       const kd = dn ? DARKINK.deep[fid] ?? 1 : 1; // (dark notes: a middle tone kept deep)
-      parts.forEach(([m, k], i) => {
-        const o = own[i], d = (FD && FD[k]) || {}; if (d.color) m.color.set(d.color); else m.color.copy(o.color); m.roughness = d.roughness ?? o.roughness; m.metalness = d.metalness ?? o.metalness;
+      const FT = F && dk && (!dn || paleTitle) ? F.dark || {} : null, kdT = dn && !paleTitle ? kd : 1; // (the lettering: see paleTitle)
+      parts.forEach(([m, k, lt], i) => {
+        const o = own[i], d = ((lt ? FT : FD) && (lt ? FT : FD)[k]) || {}; if (d.color) m.color.set(d.color); else m.color.copy(o.color); m.roughness = d.roughness ?? o.roughness; m.metalness = d.metalness ?? o.metalness;
         if (d.sheenColor) m.sheenColor.set(d.sheenColor); else m.sheenColor.copy(o.sheenColor); // (and the newer finishes' sheen, clear coat, iridescence, room and limit)
         m.sheen = d.sheen ?? o.sheen; m.sheenRoughness = d.sheenRough ?? o.sheenRough; m.clearcoat = d.cc ?? o.cc; m.clearcoatRoughness = d.ccr ?? o.ccr; m.specularIntensity = d.spec ?? o.spec;
         m.iridescence = d.iri ?? o.iri; m.iridescenceIOR = d.iriIOR ?? o.iriIOR; [m.iridescenceThicknessMinimum, m.iridescenceThicknessMaximum] = d.iriRange || o.iriRange; m.userData.env = d.env ?? o.env;
         const mx = d.max ?? o.max; if (m.userData.max !== mx) { m.userData.max = mx; m.needsUpdate = true; }
-        if (kd < 1) { m.color.multiplyScalar(kd); m.sheenColor.multiplyScalar(kd); }
+        const kk = lt ? kdT : kd; if (kk < 1) { m.color.multiplyScalar(kk); m.sheenColor.multiplyScalar(kk); }
       });
       inkLinear.set((FD && FD.line) || F.line); if (dn) inkLinear.multiplyScalar(DARKINK.lineK);
       lineMax = (FD && FD.wall && FD.wall.max) ?? F.wall.max;
     }
     // (the paper's mirror of the title: its tops' and, since round 12, its walls' material as this paper has them)
-    for (const [mm, base] of [[mirrored[0], face], [mirrored[1], chrome]]) {
+    for (const [mm, base] of [[mirrored[0], tFace], [mirrored[1], tChrome]]) {
       mm.color.copy(base.color); mm.roughness = Math.max(0.45, base.roughness);
       if (F) Object.assign(mm, { metalness: base.metalness, sheen: base.sheen, sheenRoughness: base.sheenRoughness, clearcoat: base.clearcoat, iridescence: base.iridescence, specularIntensity: base.specularIntensity });
       if (F) { mm.sheenColor.copy(base.sheenColor); mm.userData.env = base.userData.env; }
@@ -3635,6 +3707,11 @@ export function buildPaper(T, tools, piece, opts = {}) {
     if (S) setRace(o.paths !== false ? clamp01(o.race ?? 0) : 0); probe.race = raceD; // (the race between the balls, optional, and only with the balls shown: before the camera, which follows them)
     if (!!o.darkNotes !== darkInk) { darkInk = !!o.darkNotes; if (paperTone.dark) applyPaper(paperTone); } // (dark notes, DARKINK: only a dark paper changes)
     const dn = darkInkIn; probe.darkNotes = dn;
+    if (!!o.paleTitle !== paleTitle) { paleTitle = !!o.paleTitle; if (paperTone.dark && darkInk) applyPaper(paperTone); } // (the lettering pale with dark notes)
+    paperU.uBgK.value = paperTone.dark ? clamp01(o.bgK ?? 1) : 1; // (the background darkness: a dark page only, a light page keeps its colour so its dark ink still reads)
+    // Side light (o.side: { right, gamma, dark, from: [a, b], w }: stage.js, "Sheet music + hands"; none otherwise)
+    sideOn(!!o.side);
+    if (o.side) { sideU.uSdF.value.set(o.side.right ? 1 : 0, o.side.gamma ?? 2.2, o.side.dark ?? 1, 0); sideU.uSdG.value.set(o.side.from[0], o.side.from[1], o.side.w || 1, 0); }
     setBallStyle(o.ballStyle); probe.ballStyle = ballStyle; // (the balls' style: light, or dark energy)
     pickCam(o.camMove); // (a moving camera chosen on purpose moves even with the gentle movement off: that only calms Steady)
     const c = o.cam || camFor(camera.aspect, o.motion !== false || cineOn), live = !!o.live || !S, L = live ? liveLayout : layout;
