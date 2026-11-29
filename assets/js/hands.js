@@ -7,7 +7,7 @@
 //    with the thumb's and little finger's muscles, knuckles, tapered fingers with nails, the wrist and a sleeve.
 import * as THREE from '../vendor/three.min.js?v=7';
 import { isBlack } from './midi.js?v=13';
-import { ANATOMY, PAD_TABLE, padLowest } from './handmesh.js?v=41';
+import { ANATOMY, PAD_TABLE, padLowest, FINGER_SKIN } from './handmesh.js?v=46';
 import { planFingering, BANDS, COMFORTS, KEY_LAYOUTS, KEY_LAYOUT_DEFAULT, setKeyLayout as setFingeringLayout } from './fingering.js?v=7';
 
 const A0 = 21, C8 = 108;
@@ -80,6 +80,7 @@ const CFG = {
   freeFront: 5.9,                           // (fingers round 1) ... and its contact point no nearer the keys' front edge (6.2) than this
   freeFloor: 0.1,                           // (fingers round 1) a free fingertip's lowest skin, away from its keys, at least this high
   skinIn: 0.08, skinFree: 0.01, skinRamp: 0.06, skinClear: 0.04, skinSteep: 3.0, skinSteepMax: 0.5, foldAhead: 0.6, foldSlot: 0.5, foldMin: 0.1, foldSoft: 0.05, foldAfter: 0.02, foldScan: 0.5, foldStep: 0.02, skinLet: 0.03, skinMore: 0.01,   // (fingers round 1) posture presets: a free finger lifted out of the black keys (poseHand)
+  slotDrag: 0.3,                          // (no-cross round) ... leaving it, held back over it by this much at most (softly)
   slotHold: 0.9,                          // (fingers round 1) posture presets: ... and so does one leaving or striking a white key
                                             // up to this much in front of slotZ (a flat finger's last bone reaches back under the
                                             // black keys' fronts: Moonlight 3's right middle finger leaving C4 at 287.1 s, carried
@@ -144,7 +145,46 @@ const CFG = {
                                             // (S4 fix: the S3 rule, by the other thumb's rest place against this thumb's key, held
                                             // Op. 25's right hand to 40 % of its turn with the hands 7.5 apart, the thumb 1.5 short)
   thumbStraight: 0.12,                      // a free thumb is held up to this much higher when it is stretched nearly straight
-  sideFree: [40 * DEG, 55 * DEG], sideFlip: 0.3,           // a free finger's sideways turn at the knuckle: eased in past the first, never the second
+  // (finger limits, 28 Nov) Each finger 2-5 turns sideways at its knuckle (ab/adduction at the MCP joint) only a little
+  // from its relaxed rest direction, in every state (free, striking, holding, letting go), in the hand's own frame: the
+  // line from its knuckle to its fingertip's contact point, across the hand's plane (the IK bends each finger in one plane
+  // through its knuckle and the hand's up axis). rest: each finger's relaxed direction, deg (+ toward the little finger):
+  // its knuckle to its free rest place (REST across, the posture's natural depth); tools/hand-metrics.mjs SIDE.ref has the
+  // same numbers. lim: [toward the thumb, toward the little finger], deg, from rest (the index finger opens 15 toward the
+  // thumb and closes 4 toward the middle finger; the middle finger 8 either way; the ring finger 10 toward the little finger
+  // and 4 toward the middle; the little finger 20 out and 4 toward the ring finger: a pianist's fingers spread from the
+  // knuckles a little, and hardly close in past their rest lines). soft: the clamp saturates smoothly over the last soft deg
+  // (s tanh: no kink in the motion); conv: two neighbours' directions at least this far apart (deg: parallel at worst,
+  // never crossing in front of the hand), softly (convSoft); of two, the freer gives way (sideLimit).
+  // The hand brings a finger's key within these limits (createHands, the side lean): across the keys (x), turned (yaw)
+  // and a little back or forward (z), at most leanX / leanYaw / leanZ, held from lead s before the contact until hold s
+  // after the key reaches the bottom, smoothed by a Gaussian of sig s; aiming margin deg inside the limits; keys held from
+  // before count old as much (they let go instead: below). A finger on its key lets go once the hand, moving on, turns it
+  // more than let deg past its limits beyond what it had just after its strike (its excess then: at once if more than
+  // letNow), the pedal holding the sound.
+  sideLean: { on: 1, letOn: 1, leanX: 2.0, leanYaw: 14 * DEG, leanZ: 0.6, lead: 0.25, hold: 0.12, sig: 0.08, margin: 1.5, old: 0.25, wReach: [400, 60], near: 0.75, mu: [0.01, 0.03, 0.3], let: 1.5, letNow: 3, chord: 0.03, after: 0.02, rate: [4, 10, 0.4] },
+  // limFree: a free finger, well clear of its keys (eased by its kFree), spreads less: it rests near its line, it does not
+  // splay out (sideLimit).
+  side: { rest: [0, -1.4, 0, 2.6, 7.2], lim: [null, [-15, 4], [-8, 8], [-4, 10], [-4, 20]], limFree: [null, [-9, 4], [-6, 6], [-4, 7], [-4, 12]], soft: 2.5, conv: 0.5, convSoft: 0.6, convMax: 10, convSpan: [0.3, 0.6], minR: [0.4, 0.9], ease: [0.3, 0.15, 0.45], span: [0.05, 0.15] },
+  // (no-cross round, sideLimit) no two neighbours' lines cross while one of them is in the air, however short its flight: of a pair
+  // with a finger off its key, their directions at least gap deg apart (softly, soft), the freer giving way, by at most
+  // about max deg; each finger's share eased in over in[0] s after it lets go and out over in[1] s before it strikes
+  // (smooth to the second derivative). The calm rule above (conv) keeps the quiet fingers a little apart; this one only
+  // undoes crossings (Cornfield Chase 89.87 s: the left ring finger, let go of B2 as the hand leapt down for the bass,
+  // swung 48 deg across the middle finger; 93.72 s, the middle finger 52 deg across the index finger).
+  noCross: { gap: 0.5, soft: 1.5, max: 30, in: [0.07, 0.07], span: [0, 0.001], step: 0.02, sig: 0.06, gate: 0.08 },
+  // (no-cross round) a finger heading for its next key finishes its move across the hand approachLead s before it meets the
+  // key (at most approachShare of its time in the air) and comes straight down onto it, not diagonally across its
+  // neighbour in the last moments (Cornfield Chase 101.5 s: the right middle finger dived across to D5 in the last 0.1 s);
+  // the side limits are eased out by then too
+  approachLead: 0.04, approachShare: 0.25,
+  // (MCP round, 28 Nov) a finger's first bone never rises above the back of the hand: where, as posed, a finger 2-5's knuckle
+  // (MCP) is bent less than min deg toward the palm (free or on its key), the hand is turned about its wrist, its knuckles
+  // up (pitch kP deg per deg short: the back of the hand steeper and the knuckles higher above the keys, about 2.8 deg of
+  // knuckle bend per deg) and raised kY per deg short, so the fingers slope down from the knuckles toward the keys;
+  // fingertips stay where they are (the fingers curl less).
+  // Worked out from the posed hands (createHands' sampler), smoothed (Gaussian sig s), at most max deg short.
+  mcpLift: { min: 12, kP: 0.35, kY: 0, max: 22, sig: 0.12, slack: [0.96, 0.05], share: [0.6] },
   airReach: [0.85, 1.05], airIn: 0.04,                   // ... and how far from its knuckle its last and next keys lie before it curls in on the way
   spreadFree: 0.25, spreadRest: 0.1, spreadIn: [0.06, 0.12],   // (fingers round 1) a free finger 2-5 reaches no more than this beyond its
                                             // natural spread (REST, fanned, plus spreadRest: where the rest pose puts it), softly
@@ -181,8 +221,12 @@ const CFG = {
   //   the key (createHands; a middle finger on a black key just in front of its knuckle, Revolutionary 5.58 s, lyrical: PIP 95).
   // - curlHeld: a finger 2-5 on its key lets go once the hand, moving on, would bend it more than this (the pedal holds the
   //   sound), from curlAfter s after its key reached the bottom.
-  curlFree: [[22, 32], [34, 40]], curlSoft: 6, curlRelax: [0.08, 0.75], curlSpan: [0.15, 0.4], curlLift: 0.2, curlSlack: [0.15, 0.7, 0.85], curlBack: 0.6,
+  // (bow, 28 Nov: the lyrical roundest end 34 -> 37, the classical's 40 kept)
+  // (arch round, 28 Nov: [[22, 32], [37, 40]] -> [[18, 26], [30, 33]]: with the knuckles higher a free finger bends more at
+  // its knuckle, so less at its middle joint; at the old caps the total bend went over 90 deg, free over-curled x4)
+  curlFree: [[18, 26], [30, 33]], curlSoft: 6, curlRelax: [0.08, 0.75], curlSpan: [0.15, 0.4], curlLift: 0.2, curlSlack: [0.15, 0.7, 0.85], curlBack: 0.6,
   curlStrike: [72, 78], curlHeld: [80, 86], curlAfter: 0.02, curlStep: 0.04,
+  liveAfter: 0.5,                          // (arch round) a free finger 2-5 at a limit keeps this share of its own motion (poseHand)
   freeOut: 0.025,                           // (fingers round 2) ... eased in over this after it lets go (poseHand)
   heldReach: 0.985, heldSoft: 0.03,         // (fingers round 2) a finger 2-5 on its key: its tip joint within this share of its length (poseHand)
   thumbFree: 0.3, thumbFreeT: 0.25,         // a free thumb goes no more than this further out than its reach (eased in over 0.25 s)
@@ -190,6 +234,33 @@ const CFG = {
                                             // restQ[0] w further out along the hand than its strike depth, restQ[1] w lower over the
                                             // black keys (at its strike depth and hoverBlackQ higher, a Classical free finger was
                                             // clawed: Gymnopedie 40 s, knuckles bent back up to 6 deg, middle joints 51-65 deg; now 6-10 and 42-55)
+  // (bow, 28 Nov: the user asked for the fingers bowed a little more toward the palm) a free finger 2-5's last joint bends
+  // at least dip times its middle one (the lyrical posture's 0.3 is for its flat fingers on the keys), and it rests hover
+  // lower and near as far along the hand (its knuckle bent a little more, its fingertip resting just over the keys);
+  // within the curl limit's caps (curlFree), which stay as they were
+  bow: { dip: 0.5, hover: -0.25, near: 0.96 },
+  // (rest round, 29 Nov: the user saw the free fingers stay up, nearly straight, while the thumb played, Gymnopedie 30 s:
+  // over the black keys their pads 0.22 above the tops, PIP 26-28 deg, the bend at the knuckles.) A relaxed pianist's free
+  // finger is gently curved at all three joints, its tip just over the keys. In a hand that is not stretched wide (wide:
+  // the spread posture's weight, F.fan / spanFan, eased between wide[0] and wide[1]; stretched for an octave or more, the
+  // free middle fingers stay straighter and higher, as before):
+  // - curl: the curl limit's band (as curlFree, PIP deg [lyrical, classical]): rounder, up to 37-38 deg (its last joint half
+  //   that), never straighter than 24-28;
+  // - black: a free fingertip resting over the black keys has its lowest skin this far above their tops (was 0.22 in the
+  //   lyrical posture), and floorBlack the least it comes down to there, calm (calm: free for longer than calm[0]-calm[1] s,
+  //   eased in after it lets go and out before it strikes as the liveliness is; the clearance stays liftDeep near a key);
+  // - the sympathetic dip: as a neighbour goes down onto its key, a calm free finger goes down a little with it (the shared
+  //   tendons): C[f][g] of finger g's travel (travel[0] onto a white key, travel[1] a black one: from its rest to the key's
+  //   bottom), eased in over the pre s before its contact, eased off to hold[2] of it between hold[0] and hold[1] s into a
+  //   long hold, and out over rel s after the release; at most max (softly), toward the floors softly (never below them),
+  //   back of it toward the palm (the finger bends a little at its knuckle), scaled with the liveliness (less in fast music).
+  //   (curlBy: how much of that each finger takes: the little finger, resting in front of the black keys close under its
+  //   knuckle, a third, else it went over the curl cap near its keys: free over-curled x3-6 in Fantasia, Moonlight 1)
+  restRound: { curl: [[24, 28], [37, 38]], curlBy: [0, 1, 1, 1, 0.3], black: 0.16, floorBlack: 0.05, wide: [0.15, 0.7], calm: [0.25, 0.6] },
+  sympathy: {
+    C: [[0, 0, 0, 0, 0], [0.06, 0, 0.14, 0.06, 0.03], [0.02, 0.12, 0, 0.24, 0.08], [0, 0.05, 0.28, 0, 0.28], [0, 0.02, 0.1, 0.28, 0]],
+    travel: [1.0, 0.55], pre: 0.08, hold: [0.3, 1.0, 0.4], rel: 0.15, max: 0.3, back: 0.3,
+  },
   hoverY: 0.4,                              // a free fingertip's lowest skin at rest, this high above the white keys (S1: its tip
                                             // joint 0.6 above them, with the hand 0.33 higher)
   thumbRestY: 0.75,                         // ... the free thumb's tip joint
@@ -233,6 +304,8 @@ const WRIST_L = [0.2, -0.12, 4.45];
 const SEG = [[1.9, 1.38, 1.12], [1.88, 1.12, 0.92], [2.08, 1.28, 0.96], [1.96, 1.2, 0.94], [1.55, 0.92, 0.84]];
 const RAD = [[0.56, 0.48, 0.43, 0.36], [0.42, 0.39, 0.35, 0.3], [0.44, 0.41, 0.36, 0.31], [0.41, 0.38, 0.34, 0.29], [0.36, 0.33, 0.3, 0.26]];
 // With the real hand model loaded, its own joints and bone lengths are used, so the mesh and the pose agree.
+// (MCP round) the metacarpals' bases in the hand's frame, fingers 2-5 (as the model has them; the apart scan's MB)
+const META_B = ANATOMY && ANATOMY.meta ? ANATOMY.meta : [[0.71, -0.57, 3.11], [0.71, -0.57, 3.11], [1.56, -0.61, 2.64], [1.56, -0.61, 2.64]];
 if (ANATOMY) {
   for (let f = 1; f < 5; f++) MCP_L[f] = ANATOMY.mcp[f];
   CMC_L.splice(0, 3, ...ANATOMY.cmc); WRIST_L.splice(0, 3, ...ANATOMY.wrist);
@@ -303,6 +376,16 @@ SEG[0] = [SEG[0][0] * CFG.thumbBone, SEG[0][1], SEG[0][2]];
 // 'legacy' (not in the menu; render-frames --set handPosture=legacy) is the posture before this setting: CFG's numbers
 // and code paths; with the 'even' key layout (--set keyLayout=even) it is the hands of 20046b4 exactly (hand-metrics on
 // 11 pieces).
+// (arch round, 28 Nov: tools/out/hands-design/arch/arch.md) The user saw the fingers rise out of the knuckles level with
+// the back of the hand and hook down at the middle joints. A pianist's knuckles are the top of the hand and every finger
+// slopes down from them (MCP bent about 20-35 deg, the middle joints less). So the knuckles stand higher over the keys:
+// lyrical 0.7 higher (rise), classical 0.2 higher and its back 3 deg steeper (the wrist that much lower below the
+// knuckles). Each finger still strikes where it did: RHO solved again for the higher knuckle (reaching further, so less
+// bent at the middle joint and more at the knuckle), up to 1 (straight), past that the strike lies a little nearer the
+// knuckle (zTip with it); hWhite / hDGA / hHook scaled with the knuckle-to-strike distance, beta (the last bone's angle)
+// moved as the planar finger's moved (arch/scripts/setarch.mjs). A hand lifted over the other (frameAt's a[3]: the
+// crossing and the hands kept apart) gives the rise back first, so that it is never higher than lifted from the old
+// height (lifted from the new one, fingers fell short of their keys: Cornfield Chase 30.6 s, Moonlight 3 258.4 s).
 export const HAND_POSTURES = [
   { id: 'auto', name: 'Auto' },
   { id: 'lyrical', name: 'Lyrical' },
@@ -311,20 +394,20 @@ export const HAND_POSTURES = [
 const DIP_LYR = 0.3;
 const POSTURE = {
   lyrical: {
-    white: { Y0: 1.35, Z0: 6.2, pitch: 6.5, RHO: [0.94, 1.0, 1.0, 1.0, 1.0], zTip: [6.05, 3.07, 2.22, 2.71, 4.21], beta: [30, 35, 35, 35, 33],
-      hWhite: [0, 2.95, 3.6, 3.3, 2.2], hDGA: [0, 2.7, 3.35, 3.05, 1.95], hHook: [0, 2.6, 3.3, 2.95, 1.8], reachMax: 1.0, cefb: 2.0, dga: 2.0, lift: 0.8, dip: DIP_LYR },
-    black: { Y0: 1.6, Z0: 5.6, pitch: 4.4, RHO: [0.94, 1.0, 1.0, 1.0, 0.963], zTip: [6.05, 2.3, 1.51, 1.88, 3.55], beta: [30, 30, 30, 30, 25],
-      hWhite: [0, 2.95, 3.6, 3.3, 2.2], hDGA: [0, 2.7, 3.35, 3.05, 1.95], hHook: [0, 2.6, 3.3, 2.95, 1.8], reachMax: 1.0, cefb: 2.0, dga: 2.0, lift: 0.8, dip: DIP_LYR },
-    chord: { Y0: 1.5, Z0: 6.4, pitch: 6.5, RHO: [0.94, 1.0, 0.969, 0.995, 1.0], zTip: [6.05, 3.37, 2.64, 3.07, 4.31], beta: [30, 45, 45, 45, 40],
-      hWhite: [0, 2.85, 3.4, 3.2, 2.1], hDGA: [0, 2.6, 3.15, 2.95, 1.85], hHook: [0, 2.5, 3.1, 2.8, 1.7], reachMax: 1.0, cefb: 2.0, dga: 2.0, lift: 0.8, dip: DIP_LYR },
+    white: { Y0: 2.05, Z0: 6.2, pitch: 6.5, rise: 0.7, RHO: [0.94, 1, 1, 1, 1], zTip: [6.05, 3.53, 2.57, 3.09, 4.72], beta: [30, 48, 46, 47, 50],
+      hWhite: [0, 2.54, 3.28, 2.96, 1.77], hDGA: [0, 2.33, 3.06, 2.73, 1.57], hHook: [0, 2.24, 3.01, 2.64, 1.45], reachMax: 1, cefb: 2, dga: 2, lift: 0.8, dip: DIP_LYR },
+    black: { Y0: 2.3, Z0: 5.6, pitch: 4.4, rise: 0.7, RHO: [0.94, 1, 1, 1, 1], zTip: [6.05, 2.85, 1.92, 2.33, 4.07], beta: [30, 44, 41, 42, 30],
+      hWhite: [0, 2.44, 3.22, 2.88, 1.71], hDGA: [0, 2.23, 3, 2.66, 1.51], hHook: [0, 2.15, 2.95, 2.58, 1.4], reachMax: 1, cefb: 2, dga: 2, lift: 0.8, dip: DIP_LYR },
+    chord: { Y0: 2.2, Z0: 6.4, pitch: 6.5, rise: 0.7, RHO: [0.94, 1, 1, 1, 1], zTip: [6.05, 3.88, 2.88, 3.47, 4.9], beta: [30, 58, 39, 52, 58],
+      hWhite: [0, 2.4, 3.18, 2.84, 1.61], hDGA: [0, 2.19, 2.95, 2.62, 1.42], hHook: [0, 2.11, 2.9, 2.49, 1.3], reachMax: 1, cefb: 2, dga: 2, lift: 0.8, dip: DIP_LYR },
   },
   classical: {
-    white: { Y0: 1.65, Z0: 6.65, pitch: 13, RHO: [0.94, 0.941, 0.875, 0.912, 1.0], zTip: [6.05, 3.93, 3.4, 3.69, 4.9], beta: [30, 58, 65, 60, 52],
-      hWhite: [0, 2.55, 2.9, 2.8, 1.95], hDGA: [0, 2.3, 2.65, 2.55, 1.7], hHook: [0, 2.5, 2.9, 2.75, 1.8], reachMax: 0.97, cefb: 2.0, dga: 2.0, lift: 1, dip: 0.5 },
-    black: { Y0: 1.8, Z0: 5.9, pitch: 8.7, RHO: [0.94, 0.99, 0.928, 0.962, 0.93], zTip: [6.05, 2.72, 2.2, 2.4, 3.7], beta: [30, 45, 50, 45, 32],
-      hWhite: [0, 2.55, 2.9, 2.8, 1.95], hDGA: [0, 2.3, 2.65, 2.55, 1.7], hHook: [0, 2.5, 2.9, 2.75, 1.8], reachMax: 0.99, cefb: 2.0, dga: 2.0, lift: 1, dip: 0.5 },
-    chord: { Y0: 1.85, Z0: 6.6, pitch: 3.4, RHO: [0.94, 0.943, 0.878, 0.904, 1.0], zTip: [6.05, 4.01, 3.5, 4.02, 5.2], beta: [30, 62, 68, 65, 55],
-      hWhite: [0, 2.3, 2.8, 2.55, 1.65], hDGA: [0, 2.05, 2.55, 2.3, 1.45], hHook: [0, 2.4, 2.8, 2.6, 1.7], reachMax: 0.97, cefb: 2.0, dga: 2.0, lift: 1, dip: 0.5 },
+    white: { Y0: 1.85, Z0: 6.65, pitch: 16, rise: 0.2, RHO: [0.94, 0.97, 0.899, 0.938, 1], zTip: [6.05, 3.93, 3.4, 3.69, 5.03], beta: [30, 54, 64, 58, 57],
+      hWhite: [0, 2.55, 2.9, 2.8, 1.84], hDGA: [0, 2.3, 2.65, 2.55, 1.6], hHook: [0, 2.5, 2.9, 2.75, 1.7], reachMax: 0.97, cefb: 2, dga: 2, lift: 1, dip: 0.5 },
+    black: { Y0: 2, Z0: 5.9, pitch: 11.7, rise: 0.2, RHO: [0.94, 1, 0.952, 0.988, 0.971], zTip: [6.05, 2.82, 2.2, 2.4, 3.7], beta: [30, 40, 47, 39, 26],
+      hWhite: [0, 2.47, 2.9, 2.8, 1.94], hDGA: [0, 2.23, 2.65, 2.55, 1.69], hHook: [0, 2.42, 2.9, 2.75, 1.79], reachMax: 0.99, cefb: 2, dga: 2, lift: 1, dip: 0.5 },
+    chord: { Y0: 2.05, Z0: 6.6, pitch: 6.4, rise: 0.2, RHO: [0.94, 0.976, 0.904, 0.933, 1], zTip: [6.05, 4.01, 3.5, 4.02, 5.36], beta: [30, 56, 66, 63, 60],
+      hWhite: [0, 2.31, 2.8, 2.55, 1.53], hDGA: [0, 2.06, 2.55, 2.3, 1.34], hHook: [0, 2.4, 2.8, 2.6, 1.57], reachMax: 0.97, cefb: 2, dga: 2, lift: 1, dip: 0.5 },
   },
   // Auto (posture-study.md 5.3), per hand, at each of its events (notes within 35 ms): the classical weight
   // w = smoothstep(rate[0], rate[1], r) + loud[2] smoothstep(loud[0], loud[1], v), r its note rate (events per second, from
@@ -339,6 +422,20 @@ const POSTURE = {
   // slant: how far across from that key's narrow part a knuckle may be for its finger to lie along it.
   front: [0.6, 0], sigF: 0.15, leadF: 0.1, slant: 0.35,
 };
+// (proportions round, 29 Nov) The tables above were tuned with fingers 2-5 SEG_TUNED long (knuckle to tip joint, units:
+// index 86.9, middle 100.4, ring 93.7, little 69.6 mm); handmesh.js PROPORTIONS made the middle and ring fingers shorter
+// and the index and little fingers longer. Each finger keeps its reach at a strike (RHO times its length), so it strikes
+// where it did; a finger already straight there (RHO 1: the lyrical columns) that is now shorter cannot, and strikes as
+// much nearer its knuckle as its shorter reach brings it (zTip, its natural depth, with it: the middle finger 0.1-0.15).
+const SEG_TUNED = [null, 3.6995, 4.2723, 3.9860, 2.9608];
+if (ANATOMY) for (const s of ['lyrical', 'classical']) for (const k of ['white', 'black', 'chord']) {
+  const C = POSTURE[s][k];
+  for (let f = 1; f < 5; f++) {
+    const Ln = SEG[f][0] + SEG[f][1] + SEG[f][2], R = C.RHO[f] * SEG_TUNED[f], v = C.Y0 + MCP_L[f][1] - CFG.rhoRef;
+    C.RHO[f] = +Math.min(1, R / Ln).toFixed(4);
+    if (R > Ln) C.zTip[f] = +(C.zTip[f] + Math.sqrt(Math.max(0, R * R - v * v)) - Math.sqrt(Math.max(0, Ln * Ln - v * v))).toFixed(3);
+  }
+}
 const PKEYS = ['RHO', 'zTip', 'beta', 'hWhite', 'hDGA', 'hHook'];
 // The knuckle depth at which each finger reaches a black key (the thumb: also a white key) with the hand not moved
 // forward: CFG.ZNEED as depths (the hand comes forward by Z0 - these, at least 0)
@@ -353,21 +450,22 @@ const buildPosture = () => {
 // the posture with the classical weight w, the black weight k and the chord weight c: (1 - k) white + k black, then
 // toward the chord column by c, for each preset; then lyrical to classical by w (each number linear)
 // (each column flattened in the order of FLAT, five numbers for each key of PKEYS)
-const FLAT = ['Y0', 'Z0', 'pitch', 'reachMax', 'cefb', 'dga', 'lift', 'dip'];
-const flatOf = (C) => Float64Array.from([...FLAT.map((k) => C[k]), ...PKEYS.flatMap((k) => C[k])]);
+// (rise: how much higher this round set the knuckles, arch round; read with the lean posture, as Y0)
+const FLAT = ['Y0', 'Z0', 'pitch', 'rise', 'reachMax', 'cefb', 'dga', 'lift', 'dip'];
+const flatOf = (C) => Float64Array.from([...FLAT.map((k) => C[k] ?? 0), ...PKEYS.flatMap((k) => C[k])]);
 let PFLAT = null;
 // (u: the front weight: the hand dz further out, its fingers' natural depths with it: POSTURE.front, by w)
 function blendPosture(w, k, c, lean = false, u = 0) {
   k *= 1 - u;   // (held out in front, the hand does not also come in over the black keys)
-  const n = lean ? 3 : PFLAT[0].length, [LW, LB, LC, KW, KB, KC] = PFLAT, v = new Float64Array(n);
+  const n = lean ? 4 : PFLAT[0].length, [LW, LB, LC, KW, KB, KC] = PFLAT, v = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const a = (1 - c) * (LW[i] + k * (LB[i] - LW[i])) + c * LC[i], b = (1 - c) * (KW[i] + k * (KB[i] - KW[i])) + c * KC[i];
     v[i] = a + w * (b - a);
   }
   const dz = u * (POSTURE.front[0] + w * (POSTURE.front[1] - POSTURE.front[0]));
-  const q = { Y0: v[0], Z0: v[1] + dz, pitch: v[2], w, k, c, u };
+  const q = { Y0: v[0], Z0: v[1] + dz, pitch: v[2], rise: v[3], w, k, c, u };
   if (lean) return q;
-  for (let j = 3; j < FLAT.length; j++) q[FLAT[j]] = v[j];
+  for (let j = 4; j < FLAT.length; j++) q[FLAT[j]] = v[j];
   PKEYS.forEach((key, j) => { const o = FLAT.length + 5 * j; q[key] = [v[o], v[o + 1], v[o + 2], v[o + 3], v[o + 4]]; });
   for (let f = 1; f < 5; f++) q.zTip[f] += dz;
   return q;
@@ -377,7 +475,7 @@ buildPosture();
 export const POSTURE_TABLES = { POSTURE, rebuild: buildPosture, skinInBlack: (...a) => skinInBlack(...a) };   // (skinInBlack: for the measuring scripts)
 // the posture before this setting (CFG), in the same form
 const LEGACY_Q = { Y0: CFG.Y0, Z0: CFG.Z0, pitch: CFG.PITCH0, w: 1, k: 0, c: 0, RHO: CFG.RHO, zTip: CFG.zWhite, beta: CFG.betaNom, hWhite: CFG.hWhite, hDGA: CFG.hDGA, hHook: CFG.hHook,
-  reachMax: CFG.reachMax, cefb: CFG.slotIn, dga: CFG.slotZ, lift: 1, dip: 0.5, legacy: true };
+  reachMax: CFG.reachMax, cefb: CFG.slotIn, dga: CFG.slotZ, lift: 1, dip: 0.5, rise: 0, legacy: true };
 const WHITE_TOP = 0, BLACK_TOP = 0.58;
 const keyTop = (p) => (isBlack(p) ? BLACK_TOP : WHITE_TOP);
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -623,6 +721,43 @@ const PATH = {
   leaveFar: 0.2,                            // (fingers round 1) ... and once it is this far beyond its finger's length, early (below)
   leave: 0.1,                               // a press lets go once x(t) carries its key this much further out of its window (S4.4)
   moveV: 2, moveMerge: 0.03, moveEnd: 0.05, moveMin: 1.5,   // moves (S4.5)
+};
+// Liveliness (FINAL-SPEC S8, required since the user's answers of 2026-11-27): a pianist's hand is never dead still. Each
+// hand drifts and "breathes" a little all the time (its knuckles a few mm, its wrist a degree or so), and each free finger
+// moves gently (a little more or less curled, a little in or out across the hand; each its own way, its neighbours loosely
+// with it) and gets ready for its next key early. All of it from smooth, deterministic noise: per channel a sum of three
+// sines of incommensurate frequencies with phases from a seed taken from the hand's own notes (with the left hand's
+// pitches mirrored, so that a mirrored piece gives mirrored hands: the mirror test), scaled down where the hand plays many
+// notes a second (but never to 0) and in full in slow music and rests. pose(t) stays a pure function of t. Units: a white
+// key's width (about 23.5 mm). on: the master scale (0: the hands as before this step).
+const LIVE = {
+  on: 1,
+  fHand: [0.21, 0.37, 0.63], wHand: [0.45, 0.35, 0.2],   // Hz and weights of the hand's drift (each channel's frequencies
+                                            // also spread by up to 13 % by its index, so no two channels repeat together)
+  pos: [0.07, 0.05, 0.07],                  // the knuckles' drift across, up and along the keys (peak about 1.2-1.6 mm)
+  ang: [0.7 * DEG, 0.9 * DEG, 1.1 * DEG],   // ... and the hand's turn (yaw), pitch (the wrist up and down) and roll
+  fFing: [0.29, 0.51, 0.83], wFing: [0.45, 0.35, 0.2],   // Hz and weights of a free finger's own motion
+  curl: 0.09, curlUp: 0.6, curlIn: 0.65,    // a free fingertip moves up to this much away from the palm (and curlUp of it down) as
+                                            // the finger straightens a little, and up to curl (2 curlIn - 1) toward it as it curls
+                                            // (mostly opening: curling more than at rest, fingers at the curl limit went over it,
+                                            // free over-curled frames +10-60 % in Moonlight, Fur Elise and Op. 25)
+  spread: 0.05, fan: [-1.2, -1, 0, 1, 1.6], // ... and the fingers fan out together, up to spread times fan across the hand (never in
+                                            // past their rest places: the fan only opens, outward from the middle finger, so free
+                                            // neighbours never close on each other or cross), plus each finger's own spreadOwn of it
+  spreadOwn: 0.2,
+  bob: 0.1,                                 // ... and bobs up by up to this much, above the floors that keep it off the keys
+                                            // (rest round, 29 Nov: 0.05 -> 0.1, and curlUp 0.3 -> 0.6: the user asked for more
+                                            // visible up and down)
+  order: 0.45, orderSoft: 0.1, orderIn: [0.15, 0.2], orderMax: 0.3, orderGap: [0.5, 0.9], orderSpread: 0.05,   // free fingers 2-5 keep their order across the hand (poseHand)
+  common: 0.6, neigh: 0.3,                  // ... the share of the curl all fingers of a hand share, and how much each finger's own
+                                            // motion takes of its neighbours'
+  fIn: 0.15, fOut: 0.2,                     // ... eased in over fIn s after it lets go of a key and out over fOut s before it strikes
+  prep: [0.65, 0.3, 1.2],                   // a free finger sets off across the hand for its next key prep[0] of its free time
+                                            // before it (at least prep[1] s, at most prep[2] s), eased all the way: not a still
+                                            // wait and a late jump; early, no further than prepSpread past its natural spread
+  prepSpread: 0.1,
+  rate: [1.5, 6], min: 0.4, sig: 0.7, grid: 0.1,   // the scale: 1 at up to rate[0] notes a second of this hand (events,
+                                            // smoothed by a Gaussian of sig s on a grid of grid s), min from rate[1]
 };
 function bspline(c, T0, dt, t) {
   const N = c.length; if (N < 4) return N ? c[0] : 0;
@@ -1026,7 +1161,8 @@ function strikePoint(f, pitch, F, hold = null, pad = true, noSlot = false, Q = L
 // file's IK from knuckle mk to its tip joint at tip (hand frame G). The skin about each bone, measured on the hand model
 // (its last bone from the middle joint, s 0, to its end, s 1; its middle bone's middle and ends): [s, across, below the
 // bone], as the bone's share of its length and units. The skin's cross-section is taken as the ellipse through them.
-const FSKIN = [null,
+const FSKIN = FINGER_SKIN || [null,   // (the measured rows from handmesh.js, as thick as the mesh's fingers; this table: the old thin fingers)
+
   { mid: [[0.25, 0.342, 0.347], [0.55, 0.31, 0.346], [0.85, 0.29, 0.293]], tip: [[0.05, 0.296, 0.291], [0.25, 0.295, 0.286], [0.45, 0.285, 0.269], [0.65, 0.264, 0.247], [0.8, 0.24, 0.19], [0.92, 0.205, 0.11], [1.02, 0.12, 0.02], [1.1, 0.08, 0.03]] },
   { mid: [[0.25, 0.363, 0.286], [0.55, 0.348, 0.277], [0.85, 0.33, 0.228]], tip: [[0.05, 0.319, 0.24], [0.25, 0.317, 0.238], [0.45, 0.315, 0.22], [0.65, 0.308, 0.183], [0.8, 0.28, 0.13], [0.92, 0.235, 0.04], [0.98, 0.15, 0.01], [1.1, 0.08, 0.03]] },
   { mid: [[0.25, 0.319, 0.264], [0.55, 0.296, 0.26], [0.85, 0.284, 0.244]], tip: [[0.05, 0.28, 0.229], [0.25, 0.283, 0.239], [0.45, 0.28, 0.234], [0.65, 0.276, 0.202], [0.8, 0.26, 0.16], [0.92, 0.225, 0.08], [1.04, 0.154, 0.01], [1.1, 0.08, 0.03]] },
@@ -1080,6 +1216,94 @@ const now = () => (globalThis.performance ? performance.now() : Date.now());
 
 // opts.posture: 'auto' (the default), 'lyrical', 'classical', or 'legacy' (the posture before the setting; for comparison);
 // opts.keyLayout: the black keys' layout (KEY_LAYOUTS: 'piano', the default, or 'even'), set for the whole module
+// (finger limits) finger f's sideways direction at its knuckle in hand frame F, for its contact point cp (rad, + toward
+// the little finger; its knuckle gives a little toward cp, knuckle()), with how far across the hand's plane cp lies from it
+const sideOf = (F, f, cp) => { const lm = F.local(knuckle(F, f, cp)), lc = F.local(cp), x = lc[0] - lm[0], z = lc[2] - lm[2]; return [Math.atan2(x, -z), Math.hypot(x, z)]; };
+// ... and cp turned about the knuckle (the hand's up axis through it) to direction a, at its distance and height (twice:
+// the knuckle follows the fingertip a little)
+const sideTo = (F, f, cp, a) => {
+  let c = cp;
+  for (let it = 0; it < 3; it++) { const lm = F.local(knuckle(F, f, c)), lc = F.local(cp), r = Math.hypot(lc[0] - lm[0], lc[2] - lm[2]); c = F.W([lm[0] + r * Math.sin(a), lc[1], lm[2] - r * Math.cos(a)]); }
+  return c;
+};
+// the soft clamp: a within [lo, hi], eased over the last s of each end (s tanh: smooth, firm at the end)
+const satAng = (a, lo, hi, s) => (a > hi - s ? hi - s + s * Math.tanh((a - hi + s) / s) : a < lo + s ? lo + s - s * Math.tanh((lo + s - a) / s) : a);
+// The pose's side limits: each free finger 2-5 within its sideways limits (lim, or limFree for a finger well clear of
+// its keys), and neighbours never closing in on each other. A finger on its key, striking it or leaving it keeps its pad
+// on the key: the clamp is eased in by kFree as it leaves and out as it strikes, so the motion stays smooth (the hand
+// brings a key within its finger's limits instead, the side lean in createHands, or the finger lets go). Of two
+// neighbours closing in, the freer gives way; two both on keys are left as they are.
+function sideLimit(F, ST, t, rec = null, nc = null) {
+  const S = CFG.side, A = [0, 0, 0, 0, 0], W = [0, 0, 0, 0, 0], K = [0, 0, 0, 0, 0], KC = [0, 0, 0, 0, 0], KQ = [0, 0, 0, 0, 0], R0 = S.rest.map((d) => d * DEG);
+  for (let f = 1; f < 5; f++) {
+    const [a, r] = sideOf(F, f, ST[f].cp);
+    // (eased in over ease[0] s after it lets go and out over ease[1] s before it strikes, at most ease[2] of its time in
+    // the air, smooth to the second derivative: eased over the 0.07-0.08 s of kFree, the turn back within the limits as it
+    // left a key out of them made the fingertips jolt, +45 % in Op. 25's left hand)
+    const S0 = ST[f], g = Math.max(1e-3, S.ease[2] * (S0.tFb - S0.tFa));
+    // (and less in a short flight from key to key, span: in fast passages the turn in and out again made the fingertips
+    // jolt, +60 % in Op. 25; there the hand's side lean keeps the keys within the limits)
+    // (no-cross round: out by approachLead before it strikes, at most approachShare of its time in the air, as its move across)
+    const ld = Math.min(CFG.approachLead, CFG.approachShare * (S0.tFb - S0.tFa));
+    K[f] = S0.held ? 0 : Math.min(S0.kFree ?? 0, ease5(Math.min((t - S0.tFa) / Math.min(S.ease[0], g), (S0.tFb - ld - t) / Math.min(S.ease[1], g)))) * smoothstep(S.span[0], S.span[1], S0.tFb - S0.tFa);
+    // (faded out where the fingertip lies nearly straight under its knuckle: there its side is undefined)
+    W[f] = smoothstep(S.minR[0], S.minR[1], r);
+    A[f] = a;
+    // (how calm it is, for the neighbours' rule: free for longer than convSpan; a finger in a quick flight to its next key,
+    // pushing or pushed, made its neighbours jolt, as LIVE.order found)
+    KC[f] = K[f] * smoothstep(S.convSpan[0], S.convSpan[1], S0.tFb - S0.tFa);
+    // (no-cross round: how free it is for the no-cross rule, quickly)
+    KQ[f] = S0.held ? 0 : ease5(Math.min((t - S0.tFa) / CFG.noCross.in[0], (S0.tFb - t) / CFG.noCross.in[1])) * smoothstep(CFG.noCross.span[0], CFG.noCross.span[1], S0.tFb - S0.tFa);
+  }
+  const lim = (f, a) => {
+    const lo = S.lim[f][0] + (S.limFree[f][0] - S.lim[f][0]) * K[f], hi = S.lim[f][1] + (S.limFree[f][1] - S.lim[f][1]) * K[f];
+    return R0[f] + satAng(a - R0[f], lo * DEG, hi * DEG, S.soft * DEG);
+  };
+  // (each eased in by K: whole for a free finger, nothing on its key)
+  const B = A.map((a, f) => (f ? a + K[f] * (lim(f, a) - a) : a));
+  // neighbours: B[f + 1] - B[f] at least conv, softly; as much as the freer of the two is free, shared by how free each is
+  const c0 = S.conv * DEG, so = S.convSoft * DEG;
+  for (let sweep = 0; sweep < 2; sweep++) for (let f = 1; f < 4; f++) {
+    const d = B[f + 1] - B[f], m = KC[f] + KC[f + 1];
+    if (d > c0 + 8 * so || m <= 0) continue;
+    // (at most about convMax: a free finger is not swung far across after a neighbour turned far out on its key, which lets
+    // go instead; swung up to 40 deg, it made the fingertips jolt, +60 % in Op. 25)
+    const raw = c0 + so * Math.log1p(Math.exp((d - c0) / so)) - d, cm = S.convMax * DEG;
+    const corr = cm * Math.tanh(raw / cm) * Math.min(KC[f], KC[f + 1]) * Math.min(W[f], W[f + 1]), fa = KC[f] / m;
+    B[f] -= corr * fa; B[f + 1] += corr * (1 - fa);
+  }
+  const bb = A.map((a, f) => (f ? a + W[f] * (B[f] + K[f] * (lim(f, B[f]) - B[f]) - a) : a));
+  // (no-cross round) ... and, after those limits, never crossing while one is in the air: the freer gives way (two free
+  // ones by how free each is), by as much as the freer of the two is free, past its own limits if it must (the one on its
+  // key, or just off it, has its key out there: the hand moving on as it strikes or lets go). Worked out here only for the
+  // samples of the no-cross series (rec: each finger's turn, as createHands' sampler asks); the pose takes the series,
+  // smoothed in time (nc), eased out on a key: followed at once, a free finger swinging out of the way of a neighbour
+  // dragged across by the moving hand jolted (fingertip jolts x2 in Op. 25 and the Gymnopedie)
+  if (rec) {
+    const NC = CFG.noCross, g0 = NC.gap * DEG, sn = NC.soft * DEG, cm = NC.max * DEG, b0 = bb.slice();
+    for (let sweep = 0; sweep < 3; sweep++) for (let f = 1; f < 4; f++) {
+      const d = bb[f + 1] - bb[f], m = KQ[f] + KQ[f + 1];
+      if (d > g0 + 8 * sn || m <= 0) continue;
+      const raw = g0 + sn * Math.log1p(Math.exp((d - g0) / sn)) - d, corr = cm * Math.tanh(raw / cm) * Math.max(KQ[f], KQ[f + 1]) * Math.min(W[f], W[f + 1]), fa = KQ[f] / m;
+      bb[f] -= corr * fa; bb[f + 1] += corr * (1 - fa);
+    }
+    for (let f = 1; f < 5; f++) rec[f] = bb[f] - b0[f];
+    return;
+  }
+  if (nc) for (let f = 1; f < 5; f++) { const S0 = ST[f]; if (S0.held || !nc[f]) continue; bb[f] += nc[f] * ease5(Math.min((t - S0.tFa) / CFG.noCross.gate, (S0.tFb - t) / CFG.noCross.gate)); }
+  for (let f = 1; f < 5; f++) {
+    const b = bb[f];
+    if (Math.abs(b - A[f]) <= 1e-9) continue;
+    const cp = sideTo(F, f, ST[f].cp, b);
+    // (turned across, over the black keys it keeps above their tops, as poseHand keeps a fingertip in the air, and
+    // freeFloor above the white keys; as free as it is: near its key it is where its strike or release puts it)
+    // (rest round: calm, floorBlack above them, as in poseHand)
+    const kf = ST[f].kFree ?? 0, clr = BLACK_TOP + CFG.liftDeep - (ST[f].kCalm || 0) * (CFG.liftDeep - CFG.restRound.floorBlack), wb = ease((CFG.blackClear - cp.z) / 0.3) * kf;
+    if (cp.y < clr && wb > 0) cp.y += (clr - cp.y) * wb;
+    if (cp.y < WHITE_TOP + CFG.freeFloor) cp.y += (WHITE_TOP + CFG.freeFloor - cp.y) * kf;
+    ST[f].cp = cp;
+  }
+}
 export function createHands(piece, handOf, opts = {}) {
   const t0 = now();
   const keyLayout = setKeyLayout(opts.keyLayout);
@@ -1240,7 +1464,7 @@ export function createHands(piece, handOf, opts = {}) {
     const B = band || BANDS[p.post][p.f], sl = slackOf(p.f, p.pitch), u = plan[p.hand].side > 0 ? KX[p.pitch] : MIR - KX[p.pitch], r = REST[p.f];
     return [u - r - B[1] - sl, u - r - B[0] + sl];
   };
-  const leaps = { droppedLeap: [0, 0], late: [0, 0], lunge: [0, 0], arrive: [0, 0], rolled: [0, 0], forward: [0, 0], leaned: [0, 0] };
+  const leaps = { droppedLeap: [0, 0], late: [0, 0], lunge: [0, 0], arrive: [0, 0], rolled: [0, 0], forward: [0, 0], leaned: [0, 0], sided: [0, 0] };
   plan.forEach((H, h) => {
     const ev = H.events;
     for (const e of ev) e.pr = [];
@@ -1712,6 +1936,57 @@ export function createHands(piece, handOf, opts = {}) {
   // (while the strike points are worked out, the parts of the frame that do not depend on the forward shift are kept by
   // time in `across`: each pass asks for the same moments again)
   let across = null;
+  // ---- (no-cross round, MCP round) the sampler: two smooth series per hand, pure functions of t, worked out lazily from
+  // the hands posed (fast) without them, at fixed points step s apart (memoised): [0] how far short of CFG.mcpLift.min
+  // a finger 2-5's knuckle is bent, at worst (the first bone's slope against its metacarpal's, both in the hand's frame, as
+  // tools/hand-metrics.mjs measures MCP), for the hand's lift (frameAt); [1..4] each finger's no-cross turn (sideLimit).
+  // Each smoothed by a Gaussian (sig s) and read between its points by a Catmull-Rom cubic. Off while createHands runs
+  // (smoothReady: its own scans see the hands without them) and inside the sampler (sampling).
+  let sampling = false, smoothReady = false;
+  const SMP = CFG.noCross.step, smRaw = [new Map(), new Map()], smVal = [new Map(), new Map()];
+  const elv = (v) => Math.atan2(v[1], Math.hypot(v[0], v[2]));
+  const metaEl = [0, 1, 2, 3, 4].map((f) => (f ? elv([MCP_L[f][0] - META_B[f - 1][0], MCP_L[f][1] - META_B[f - 1][1], MCP_L[f][2] - META_B[f - 1][2]]) : 0));
+  const rawAt = (h, i) => {
+    const M = smRaw[h]; let r = M.get(i);
+    if (r) return r;
+    const t = i * SMP;
+    sampling = true;
+    let P, F;
+    try { P = poseHand(h, t, true); F = liveFrame(h, t, true).F; } finally { sampling = false; }
+    let d = 0;
+    for (let f = 1; f < 5; f++) {
+      const j0 = F.local(P.joints[f][0]), j1 = F.local(P.joints[f][1]);
+      d = Math.max(d, CFG.mcpLift.min - (metaEl[f] - elv([j1[0] - j0[0], j1[1] - j0[1], j1[2] - j0[2]])) / DEG);
+    }
+    // (no more than the fingers on their keys, or striking or leaving them, can follow: each one's slack, how much nearer
+    // its knuckle its tip joint lies than slack[0] of its length, less slack[1]; the knuckles rise about |WRIST_L z| per
+    // radian of the turn, the thumb's base share[0] as much. Lifted further, the fingers fell short of their keys: keys
+    // down with no fingertip on them +15-90 % and the contact gap at the strike twice as wide)
+    const ML = CFG.mcpLift, perDeg = Math.abs(WRIST_L[2]) * ML.kP * DEG;
+    let room = Infinity;
+    for (let f = 0; f < 5; f++) { const k = P.onKey[f]; if (!(k > 0)) continue; const J = P.joints[f], sl = ML.slack[0] * LSUM[f] - J[3].distanceTo(J[0]) - ML.slack[1]; room = Math.min(room, Math.max(0, sl) / (perDeg * (f ? 1 : ML.share[0]) * k)); }
+    r = [Math.min(d, ML.max, room), ...(P.nc || [0, 0, 0, 0, 0]).slice(1)];
+    if (M.size > 4e5) M.clear();
+    M.set(i, r);
+    return r;
+  };
+  const smoothIdx = (h, i, k, sig) => {
+    const key = i * 8 + k, M = smVal[h]; let v = M.get(key);
+    if (v !== undefined) return v;
+    const R = Math.ceil((2.5 * sig) / SMP);
+    let a = 0, w = 0;
+    for (let j = -R; j <= R; j++) { const g = Math.exp(-0.5 * ((j * SMP) / sig) ** 2); a += g * rawAt(h, i + j)[k]; w += g; }
+    v = a / w;
+    if (M.size > 4e5) M.clear();
+    M.set(key, v);
+    return v;
+  };
+  const smoothAt = (h, t, k, sig) => {
+    const u = t / SMP, i = Math.floor(u), f = u - i;
+    const p0 = smoothIdx(h, i - 1, k, sig), p1 = smoothIdx(h, i, k, sig), p2 = smoothIdx(h, i + 1, k, sig), p3 = smoothIdx(h, i + 2, k, sig);
+    return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+  };
+  const smoothNC = (h, t) => [0, 1, 2, 3, 4].map((f) => (f ? smoothAt(h, t, f, CFG.noCross.sig) : 0));
   function frameAt(h, t, light = false) {
     const H = plan[h], side = H.side;
     let a = across ? across[h].get(t) : undefined;
@@ -1722,12 +1997,24 @@ export function createHands(piece, handOf, opts = {}) {
       if (across) across[h].set(t, a);
     }
     // (S5: the crossing posture and close hands' offsets, a[3] up and a[4] along z; the forearm keeps the hand's height)
+    // (arch round: lifted by a[3], the hand gives back the posture's rise first, smoothly: Y0 - rise + max(a[3], rise), softened)
     // (the posture, a[9]: the knuckles' height and depth and the pitch)
-    const q = a[9], zf = stepsAt(H.zSeg, t, CFG.sigZ), O = V(a[0], q.Y0 + CFG.yPerZ * zf + a[3], q.Z0 - zf + a[4]);
+    const q = a[9], zf = stepsAt(H.zSeg, t, CFG.sigZ), O = V(a[0], q.Y0 + CFG.yPerZ * zf + a[3] - (q.rise > 0 && a[3] > 0 ? q.rise * (1 - Math.exp(-a[3] / q.rise)) : 0), q.Z0 - zf + a[4]);
     // (fingers round 2: the hand leaning toward a key out of its finger's reach at the strike, below)
     if (H.leanX) { O.x += stepsAt(H.leanX, t, CFG.leanSig); O.z += stepsAt(H.leanZ, t, CFG.leanSig); }
+    // (finger limits: the hand moved and turned to bring a finger's key within its sideways limits, the side lean below)
+    let dyaw = 0;
+    if (H.sideL) { const g = CFG.sideLean.sig; O.x += stepsAt(H.sideL[0], t, g); O.z += stepsAt(H.sideL[2], t, g); dyaw = stepsAt(H.sideL[1], t, g); }
+    // (MCP round: the hand's back tipped up toward its knuckles and the hand a little higher, where a finger would rise
+    // above it)
+    let dp = 0;
+    if (smoothReady && !sampling) { const L = CFG.mcpLift, w = clamp(smoothAt(h, t, 0, L.sig), 0, L.max); O.y += L.kY * w; dp = L.kP * w * DEG; }
+    const pitch0 = q.pitch + a[6], yaw0 = a[1] - side * CFG.spanYaw * a[2] + dyaw;
+    // (... turned about the wrist, which stays where it was: the knuckles rise, the forearm and wrist keep clear of the
+    // keys' front rail; turned about the knuckles, the lowered wrist went into the rail, 0 -> 800 frames in Op. 25)
+    if (dp) { const A0 = handFrame(O, yaw0, pitch0, CFG.ROLL0, side, true).rot(WRIST_L), A1 = handFrame(O, yaw0, pitch0 + dp, CFG.ROLL0, side, true).rot(WRIST_L); O.add(A0.sub(A1)); }
     const elbow = V(bodyX + side * 7.0, q.Y0 - 3.2 + a[3] + a[5], O.z + 14.5);
-    const F = handFrame(O, a[1] - side * CFG.spanYaw * a[2], q.pitch + a[6], CFG.ROLL0, side, light);
+    const F = handFrame(O, yaw0, pitch0 + dp, CFG.ROLL0, side, light);
     F.fan = CFG.spanFan * a[2]; F.yOff = a[3]; F.zOff = a[4]; F.close = a[7]; F.tuck = a[8]; F.Z0 = q.Z0;
     return { F, elbow };
   }
@@ -1938,6 +2225,131 @@ export function createHands(piece, handOf, opts = {}) {
       for (const [f, p] of L) if (f && !isBlack(p.pitch) && !p.fwd && p.zs < CFG.slotZ + CFG.slotHold && Math.max(la(p.tc), la(p.onKey), la(Math.min(p.off, p.onKey + 0.3))) > CFG.leanRestrike) strikeOf(h, f, p, true);
     });
   }
+  // (finger limits) The side lean: the hand moves across the keys, turns and comes a little back or forward to bring every
+  // finger 2-5 striking or holding a key within its sideways limits at the knuckle (CFG.side, margin inside them) and two
+  // neighbours on keys from closing in on each other, as a pianist's hand goes with the finger instead of the finger
+  // bending sideways at its knuckle; keeping every finger within its reach (as the lean above). For each press of a
+  // finger 2-5 that would be turned past its limits at its contact or as its key reaches the bottom: the shift (least
+  // squares over the fingers of its own chord, and those holding older keys old as much), at most CFG.sideLean's, held
+  // from lead s before the contact until hold s after the key reaches the bottom; a later request takes over from an
+  // earlier one (it counts the keys still held). (The finger was turned up to 45 deg sideways on its key, Cornfield Chase
+  // 97.7 s, the right little finger; and the free ones beside it scissored over the middle finger, 28 Nov.)
+  const sideFrame = (F0, d) => {
+    const G = handFrame(V(F0.O.x + d[0], F0.O.y, F0.O.z + d[2]), F0.yaw + d[1], F0.pitch, F0.roll, F0.side, true);
+    G.fan = F0.fan; G.yOff = F0.yOff; G.zOff = F0.zOff; G.close = F0.close; G.tuck = F0.tuck; G.Z0 = F0.Z0;
+    return G;
+  };
+  // the contact point of press p (on its key's surface at the bottom)
+  const sideTip = (p) => V(p.xs, keySurfaceY(p.pitch, p.zs, 1), p.zs);
+  // (the thumb's tip joint over its contact point c: it plays on its side, thumbContact from it)
+  const thumbT = (c, F) => { const o = CFG.thumbContact; return c.clone().sub(F.rot([o[0], 0, 0])).add(V(0, o[1] - CFG.squash, -o[2])); };
+  // how far past its limits (rad, less margin) finger f turns toward key point c in frame F, and its distance across
+  const sideEx = (F, f, c, margin) => {
+    const S = CFG.side, [a, r] = sideOf(F, f, c), d = a - S.rest[f] * DEG, lo = (S.lim[f][0] + margin) * DEG, hi = (S.lim[f][1] - margin) * DEG;
+    return [d > hi ? d - hi : d < lo ? d - lo : 0, r, a];
+  };
+  {
+    const SL = CFG.sideLean, S = CFG.side;
+    plan.forEach((H, h) => {
+      const L = []; H.presses.forEach((pr, f) => pr.forEach((p) => L.push([f, p])));
+      L.sort((a, b) => a[1].tc - b[1].tc);
+      const req = [];
+      // (over the request's window w0..w1: every key down or struck in it, each at its own moment in the window (its
+      // contact and its key's bottom, or the window's start for a key held from before), the keys struck in the window
+      // whole, those held from before old as much; one per finger and moment)
+      const solve = (i0, v0, v1) => {
+        // (the window widened by 2.5 sig either side: the smoothed shift reaches that far)
+        const w0 = v0 - 2.5 * SL.sig, w1 = v1 + 2.5 * SL.sig, items = [];
+        for (let j = i0; j >= 0 && L[j][1].tc > w0 - 4; j--) {
+          const [f, q] = L[j];
+          if (q.off < w0) continue;
+          const own = q.tc >= w0 - SL.chord, ts = own ? [q.tc, Math.min(q.onKey, w1)] : [w0];
+          for (const ti of ts) items.push({ f, q, ti, w: own ? 1 : SL.old });
+        }
+        for (let j = i0 + 1; j < L.length && L[j][1].tc <= w1; j++) { const [f, q] = L[j]; for (const ti of [q.tc, Math.min(q.onKey, w1)]) items.push({ f, q, ti, w: 1 }); }
+        const its = [];
+        for (const it of items) if (!its.some((o) => o.f === it.f && Math.abs(o.ti - it.ti) < 0.005)) its.push(it);
+        // (each finger's distance to its key, unmoved: the shift brings none of them further out of its reach than it was,
+        // nor past leanRho of its length; firmly, wReach)
+        const t = v0 + SL.lead;
+        for (const it of its) {
+          it.c = sideTip(it.q); it.F0 = frameAt(h, it.ti, true).F;
+          const b = it.f ? knuckle(it.F0, it.f, it.c) : it.F0.W(CMC_L), d0 = b.distanceTo(it.f ? it.c : thumbT(it.c, it.F0));
+          it.R = Math.max(CFG.leanRho * LSUM[it.f], d0); it.Rn = Math.min((it.f ? SL.near : CFG.thumbFold + 0.05) * LSUM[it.f], d0);
+        }
+        const res = (d) => {
+          const r = [];
+          for (const it of its) {
+            // (nor nearer than it can fold: the thumb thumbFold of its length, a finger near)
+            const F = (it.F = sideFrame(it.F0, d)), base = it.f ? knuckle(F, it.f, it.c) : F.W(CMC_L), dd = base.distanceTo(it.f ? it.c : thumbT(it.c, F)), reach = Math.max(0, dd - it.R) + Math.max(0, it.Rn - dd);
+            r.push(Math.sqrt(it.w * SL.wReach[it.f ? 1 : 0]) * reach);
+            if (it.f) { const [e, rr] = sideEx(F, it.f, it.c, SL.margin); r.push(Math.sqrt(it.w) * e * rr); }
+          }
+          // neighbours on keys at one moment, closing in on each other
+          for (const a of its) for (const b of its) if (a.f && b.f === a.f + 1 && Math.abs(a.ti - b.ti) < 0.005) {
+            const da = sideOf(a.F, a.f, a.c)[0], db = sideOf(b.F, b.f, b.c)[0], g = S.conv * DEG - (db - da);
+            r.push(Math.sqrt(Math.min(a.w, b.w)) * Math.max(0, g) * 3);
+          }
+          r.push(Math.sqrt(SL.mu[0]) * d[0], Math.sqrt(SL.mu[1]) * d[1] * 3, Math.sqrt(SL.mu[2]) * d[2]);
+          return r;
+        };
+        let d = [0, 0, 0], r0 = res(d);
+        const cost = (r) => r.reduce((a, x) => a + x * x, 0);
+        for (let it = 0; it < 8; it++) {
+          // (central differences: the left hand's problem is the right one's mirror image, and so is its solution)
+          const eps = [1e-3, 1e-4, 1e-3], J = [0, 1, 2].map((k) => { const a = d.slice(), b = d.slice(); a[k] += eps[k]; b[k] -= eps[k]; const ra = res(a), rb = res(b); return ra.map((x, i) => (x - rb[i]) / (2 * eps[k])); });
+          const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], g = [0, 0, 0];
+          for (let i = 0; i < r0.length; i++) for (let a = 0; a < 3; a++) { g[a] += J[a][i] * r0[i]; for (let b = 0; b < 3; b++) A[a][b] += J[a][i] * J[b][i]; }
+          for (let a = 0; a < 3; a++) A[a][a] += 1e-6;
+          // (3x3 solve, Cramer)
+          const det3 = (M) => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+          const D = det3(A); if (!(Math.abs(D) > 1e-15)) break;
+          const st = [0, 1, 2].map((k) => -det3(A.map((row, i) => row.map((v, j) => (j === k ? g[i] : v)))) / D);
+          // (a step that does not lower the cost is halved)
+          let lam = 1, nd = null, nr = null;
+          for (let ls = 0; ls < 5; ls++, lam /= 2) { nd = d.map((v, k) => v + lam * st[k]); nr = res(nd); if (cost(nr) < cost(r0)) break; }
+          if (!(cost(nr) < cost(r0))) break;
+          const moved = Math.hypot(nd[0] - d[0], 3 * (nd[1] - d[1]), nd[2] - d[2]);
+          d = nd; r0 = nr;
+          if (moved < 1e-3) break;
+        }
+        d[0] = clamp(d[0], -SL.leanX, SL.leanX); d[1] = clamp(d[1], -SL.leanYaw, SL.leanYaw); d[2] = clamp(d[2], -SL.leanZ, SL.leanZ);
+        // (not toward the other hand where the two are close, as the lean)
+        const ka = smoothstep(PATH.closeGap, PATH.closeGap + CFG.leanApart, H.side * (xAt(h, t) - xAt(1 - h, t)));
+        if (H.side * d[0] < 0) d[0] *= ka;
+        d[2] *= CFG.leanCloseZ + (1 - CFG.leanCloseZ) * ka;
+        return d;
+      };
+      L.forEach(([f, p], i) => {
+        if (!f || !SL.on) return;
+        const over = (t) => { const F = frameAt(h, t, true).F; return Math.abs(sideEx(F, f, sideTip(p), 0)[0]); };
+        if (Math.max(over(p.tc), over(p.onKey)) <= 0) return;
+        const w0 = p.tc - SL.lead, w1 = Math.max(p.onKey, Math.min(p.off, p.onKey + SL.hold)), D = solve(i, w0, w1);
+        // (less in fast passages, by the hand's events a second around it: rate[0] to rate[1] of them, down to rate[2] of
+        // the shift; there each strike asked for its own and the hand jolted, the Revolutionary's left hand 19 -> 51 frames)
+        let ne = 0; for (const e of H.events) if (Math.abs(e.t - p.tc) <= 0.5) ne++;
+        const kr = 1 - (1 - SL.rate[2]) * smoothstep(SL.rate[0], SL.rate[1], ne);
+        D[0] *= kr; D[1] *= kr; D[2] *= kr;
+        if (Math.hypot(D[0], 3 * D[1], D[2]) < 0.02) return;
+        req.push([w0, w1, D]);
+      });
+      if (!req.length) return;
+      // (on a grid of 5 ms: a later request takes over; then runs of one value as steps)
+      const DT = 0.005, t0 = Math.min(...req.map((r) => r[0])) - 0.1, n = Math.ceil((Math.max(...req.map((r) => r[1])) + 0.1 - t0) / DT) + 1;
+      const g = [new Float32Array(n), new Float32Array(n), new Float32Array(n)], on = new Uint8Array(n);
+      for (const [a, b, D] of req) for (let k = Math.max(0, Math.round((a - t0) / DT)), e = Math.min(n - 1, Math.round((b - t0) / DT)); k <= e; k++) { g[0][k] = D[0]; g[1][k] = D[1]; g[2][k] = D[2]; on[k] = 1; }
+      H.sideL = [[], [], []];
+      for (let k = 0; k < n;) {
+        let j = k; while (j + 1 < n && on[j + 1] === on[k] && g[0][j + 1] === g[0][k] && g[1][j + 1] === g[1][k] && g[2][j + 1] === g[2][k]) j++;
+        if (on[k]) { const a = t0 + (k - 0.5) * DT, b = t0 + (j + 0.5) * DT; for (let c = 0; c < 3; c++) H.sideL[c].push([a, b, g[c][k]]); }
+        k = j + 1;
+      }
+      leaps.sided[h] = req.length;
+      // (the strike points again, from the hand as it now is: across a key a finger strikes toward where it points)
+      const la = (t) => Math.abs(stepsAt(H.sideL[0], t, SL.sig)) + 3 * Math.abs(stepsAt(H.sideL[1], t, SL.sig)) + Math.abs(stepsAt(H.sideL[2], t, SL.sig));
+      for (const [f, p] of L) if (f && !p.fwd && Math.max(la(p.tc), la(p.onKey)) > CFG.leanRestrike) strikeOf(h, f, p, true);
+    });
+  }
   // (curl round) And a strike its finger 2-5 would reach only bent more than curlStrike, at its contact or as its key
   // reaches the bottom (the hand come forward over it, or leaning: after the lean, above), moves in along its key, away from the knuckle, until it does not:
   // on a black key as far as the finger's zone (zoneBlack), on a white key not past slotZ + strikeFront (the black keys'
@@ -2029,6 +2441,20 @@ export function createHands(piece, handOf, opts = {}) {
       for (let t = t0; t < t1; t += CFG.curlStep) if (short(t) < need) { if (t < p.off) { p.off = t; p.ride = 0; } break; }
     }
   }));
+  // (finger limits) And a finger 2-5 on its key lets go once the hand, moving on, would turn it more than side let deg past
+  // its sideways limits beyond its excess just after its strike (at once, from its floor, when it was letNow past them
+  // then): it lifts off instead of bending sideways after the hand; the pedal holds the sound.
+  plan.forEach((H, h) => H.presses.forEach((pr, f) => {
+    const SL = CFG.sideLean;
+    if (!f || !SL.letOn) return;
+    for (const p of pr) {
+      const t0 = p.onKey + SL.after, t1 = p.off;
+      if (t1 <= t0) continue;
+      const c = sideTip(p), ex = (t) => Math.abs(sideEx(frameAt(h, t, true).F, f, c, 0)[0]) / DEG, e0 = ex(t0);
+      if (e0 > SL.letNow) { const o = Math.max(p.onKey + 0.01, Math.min(p.floor, p.onKey + PATH.hurryHold)); if (o < p.off) { p.off = o; p.ride = 0; } continue; }
+      for (let t = t0; t < t1; t += 0.01) if (ex(t) > e0 + SL.let) { if (t < p.off) { p.off = t; p.ride = 0; } break; }
+    }
+  }));
   plan.forEach((H) => H.presses.forEach((pr) => pr.forEach((p) => { p.floor0 = Math.min(p.floor, p.onKey + PATH.hurryHold); delete p.floor; })));
   across = null;
 
@@ -2075,26 +2501,98 @@ export function createHands(piece, handOf, opts = {}) {
   // (its pad liftDeep above their tops, eased in from blackClear; curl fix: in full once carried curlLift out, so that it
   // does not dip into each black key the hand slides it across). One exact push, then the rise: pushed out again for the
   // rise, the push fed on itself and the fingertip stepped up to 1.3 in 1/600 s, Revolutionary's right index at 6.007 s.
-  function curlOut(T, m, e1, e0, F, below) {
+  // (rest round: kc, how calm the finger is: its tip joint's clearance over the black keys then eased down to
+  // restRound.floorBlack, as poseHand lowers the fingertip's. Raised to liftDeep plus the pad's depth there, a free finger
+  // carried out was pinned at that height, 0.09 above where its pad was put, and neither bobbed nor dipped with its
+  // neighbours; the skin check below still lifts it out of any black key)
+  function curlOut(T, m, e1, e0, F, below, kc = 0) {
     const ah = Math.hypot(F.ax.z.x, F.ax.z.z) || 1, ux = -F.ax.z.x / ah, uz = -F.ax.z.z / ah;
     const vx = T.x - m.x, vy = T.y - m.y, vz = T.z - m.z, d = Math.hypot(vx, vy, vz);
     if (d >= e0) return;
     const want = e0 - (e0 - e1) * Math.tanh((e0 - d) / (e0 - e1));
     const vu = vx * ux + vz * uz, s = -vu + Math.sqrt(Math.max(0, vu * vu - (d * d - want * want)));
     T.x += s * ux; T.z += s * uz;
-    const clr = BLACK_TOP + CFG.liftDeep + below, wb = ease((CFG.blackClear - T.z) / 0.3) * smoothstep(0, CFG.curlLift, s);
+    const clr = BLACK_TOP + (1 - kc) * (CFG.liftDeep + below) + kc * CFG.restRound.floorBlack, wb = ease((CFG.blackClear - T.z) / 0.3) * smoothstep(0, CFG.curlLift, s);
     if (wb > 0 && T.y < clr) T.y += (clr - T.y) * wb;
+  }
+  // ---- liveliness (LIVE above). Per hand: the noise's phases, from a seed taken from its notes (the left hand's pitches
+  // mirrored about D4, and summed, so the order of a chord's notes does not matter), and the scale over time, by how many
+  // notes a second it plays (a uniform cubic B-spline over a grid, as the path: smooth, a pure function of t).
+  const fr = (x) => x - Math.floor(x);
+  const LV = LIVE.on > 0 ? plan.map((H) => {
+    const ev = H.events, NC = 23;
+    let seed = 0;
+    for (const e of ev) for (const n of e.notes) seed += Math.sin(e.t * 12.9898 + (H.side > 0 ? n.pitch : 124 - n.pitch) * 78.233);
+    const ph = Float64Array.from({ length: NC * 3 }, (_, i) => 2 * Math.PI * fr(Math.sin(seed * 0.917 + i * 17.13 + 3.71) * 43758.5453));
+    const fm = Float64Array.from({ length: NC }, (_, c) => 2 * Math.PI * (1 + 0.13 * fr(c * 0.618034)));
+    let T0 = 0, c = [1];
+    if (ev.length) {
+      const G = LIVE.grid; T0 = ev[0].t - 4;
+      const n = Math.ceil((ev[ev.length - 1].t + 4 - T0) / G) + 1, raw = new Float64Array(n);
+      for (const e of ev) raw[clamp(Math.round((e.t - T0) / G), 0, n - 1)] += 1 / G;
+      const r = Math.ceil((3 * LIVE.sig) / G), ker = Float64Array.from({ length: 2 * r + 1 }, (_, m) => Math.exp(-0.5 * (((m - r) * G) / LIVE.sig) ** 2)), ks = ker.reduce((a, b) => a + b, 0);
+      c = new Float64Array(n);
+      for (let i = 0; i < n; i++) { let a = 0; for (let m = -r; m <= r; m++) if (i + m >= 0 && i + m < n) a += ker[m + r] * raw[i + m]; c[i] = LIVE.min + (1 - LIVE.min) * (1 - smoothstep(LIVE.rate[0], LIVE.rate[1], a / ks)); }
+    }
+    const scale = (t) => LIVE.on * (c.length < 4 ? c[0] : bspline(c, T0, LIVE.grid, t));
+    // channel ch (0-5: the hand across, up, along, yaw, pitch, roll; 6-7: all its fingers' spread and curl; 8 + 2 f, 9 + 2 f:
+    // finger f's own; 18 + f: finger f's bob), frequencies Fq and weights Wq: |n| <= 1
+    const noise = (ch, t, Fq, Wq) => Wq[0] * Math.sin(fm[ch] * Fq[0] * t + ph[ch * 3]) + Wq[1] * Math.sin(fm[ch] * Fq[1] * t + ph[ch * 3 + 1]) + Wq[2] * Math.sin(fm[ch] * Fq[2] * t + ph[ch * 3 + 2]);
+    return { scale, noise };
+  }) : null;
+  // the hand's frame at t with its drift: the knuckles moved a little, the hand turned, pitched and rolled a little about
+  // them (mirrored for the left hand as the frame is), the elbow carried with it. Used for the pose, for the place a free
+  // finger is carried to with the hand (carried, in poseHand) and for the two hands' touching scan.
+  function liveFrame(h, t, light = false) {
+    const R = frameAt(h, t, light), L = LV && LV[h];
+    if (!L) return R;
+    const F = R.F, side = F.side, s = L.scale(t), n = (c) => s * L.noise(c, t, LIVE.fHand, LIVE.wHand);
+    const dx = side * LIVE.pos[0] * n(0), dy = LIVE.pos[1] * n(1), dz = LIVE.pos[2] * n(2);
+    const G = handFrame(V(F.O.x + dx, F.O.y + dy, F.O.z + dz), F.yaw + side * LIVE.ang[0] * n(3), F.pitch + LIVE.ang[1] * n(4), F.roll + LIVE.ang[2] * n(5), side, light);
+    G.fan = F.fan; G.yOff = F.yOff; G.zOff = F.zOff; G.close = F.close; G.tuck = F.tuck; G.Z0 = F.Z0;
+    return { F: G, elbow: V(R.elbow.x + dx, R.elbow.y + dy, R.elbow.z + dz) };
+  }
+  // a free fingertip's own motion at t, in the hand's frame, for each finger: [across, up, along] (spread: all fingers fan
+  // out together, by LIVE.fan, plus a little each its own; curl: toward the palm and a little up)
+  const liveFingers = (L, t) => {
+    const s = L.scale(t); if (!(s > 0)) return null;
+    const n = (c) => L.noise(c, t, LIVE.fFing, LIVE.wFing), cs = n(6), cc = n(7), os = [], oc = [];
+    const ob = [];
+    for (let f = 0; f < 5; f++) { os.push(n(8 + 2 * f)); oc.push(n(9 + 2 * f)); ob.push(n(18 + f)); }
+    const mix = (o, f) => (1 - LIVE.neigh) * o[f] + 0.5 * LIVE.neigh * (o[Math.max(0, f - 1)] + o[Math.min(4, f + 1)]);
+    return [0, 1, 2, 3, 4].map((f) => {
+      const sp = s * LIVE.spread * (0.5 * LIVE.fan[f] * (1 + cs) + LIVE.spreadOwn * mix(os, f)), cu = s * LIVE.curl * (LIVE.curlIn * (1 + LIVE.common * cc + (1 - LIVE.common) * mix(oc, f)) - 1);
+      return [sp, LIVE.curlUp * cu, cu, 0.5 * LIVE.bob * s * (1 + mix(ob, f))];
+    });
+  };
+  // (rest round) how far down finger g is going onto its keys at t, in units of its travel (CFG.sympathy): 0 in the air,
+  // up to travel[0] on a white key (travel[1] a black one), eased in before its contact, off a little into a long hold,
+  // and out after the release; the larger of its last two presses (one may still be let up as the next comes down)
+  function downOf(pr, t) {
+    const SY = CFG.sympathy;
+    let lo = 0, hi = pr.length - 1, k = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (pr[m].tc - SY.pre <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+    let v = 0;
+    for (let j = k; j >= 0 && j >= k - 1; j--) {
+      const p = pr[j];
+      const a = ease((t - p.tc + SY.pre) / SY.pre) * (1 - SY.hold[2] * smoothstep(SY.hold[0], SY.hold[1], t - p.tc)) * (1 - ease((t - p.off) / SY.rel));
+      v = Math.max(v, a * SY.travel[isBlack(p.pitch) ? 1 : 0]);
+    }
+    return v;
   }
   function poseHand(h, t, fast = false, scan = false) {
     const H = plan[h], side = H.side;
-    const { F, elbow } = frameAt(h, t), O = F.O, Qt = PQ(h, t);
+    const { F, elbow } = liveFrame(h, t), O = F.O, Qt = PQ(h, t), lv = LV ? liveFingers(LV[h], t) : null;
+    // (rest round) how wide the hand is stretched (the spread posture's weight): the free fingers' low, round rest and their
+    // sympathetic dip are for the hand that is not
+    const wideK = smoothstep(CFG.restRound.wide[0], CFG.restRound.wide[1], (F.fan || 0) / CFG.spanFan);
     // the plane each finger bends in: fingers 2-5 bend toward the palm; the thumb bends down and in toward the fingers,
     // so that it plays on its side with its nail facing up and out
     const up = F.ax.y;
     // (FINAL-SPEC S1.2 asked to check this vector's x sign: with -1 the thumb's middle joints bulge outward and up, away
     // from the fingers, so it curls in toward them, as a thumb does; with +1 it curls outward. Checked in close renders.)
     const upThumb = up.clone().multiplyScalar(0.55).addScaledVector(F.rot([-1, 0.3, 0.2]).normalize(), 0.83).normalize();
-    const joints = [], heat = [0, 0, 0, 0, 0];
+    const joints = [], heat = [0, 0, 0, 0, 0], ST = [];
     for (let f = 0; f < 5; f++) {
       const pr = H.presses[f];
       // the last press whose contact has begun, and the next: the fingertip's path is continuous through them all
@@ -2110,9 +2608,13 @@ export function createHands(piece, handOf, opts = {}) {
       // contact point at the tip joint's old place, the thumb, which plays on its side, would reach about 1.2 beyond its
       // length.)
       // (S5: a free thumb, with the other hand close, rests thumbTuck in toward its own fingers)
-      const ox = side * (REST[f] + (f === 4 ? F.fan || 0 : f === 3 ? 0.4 * (F.fan || 0) : f === 0 ? CFG.thumbTuck * (F.close || 0) : 0)), oz = (Qt.zTip[f] - Qt.Z0) * (f && !Qt.legacy ? 1 + CFG.restQ[0] * Qt.w : 1), cy = Math.cos(F.yaw), sy = Math.sin(F.yaw);
+      const ox = side * (REST[f] + (f === 4 ? F.fan || 0 : f === 3 ? 0.4 * (F.fan || 0) : f === 0 ? CFG.thumbTuck * (F.close || 0) : 0)), oz = (Qt.zTip[f] - Qt.Z0) * (f && !Qt.legacy ? (1 + CFG.restQ[0] * Qt.w) * CFG.bow.near : 1), cy = Math.cos(F.yaw), sy = Math.sin(F.yaw);
       const rz = Math.min(O.z - sy * ox + cy * oz, CFG.zWhite[0] + Math.min(0, F.zOff || 0) + (f ? 0 : side > 0 ? -CFG.thumbIn * (F.close || 0) : Math.max(0, F.zOff || 0)));
-      const rest = V(O.x + cy * ox + sy * oz, (f ? CFG.hoverY : CFG.thumbRestY) + (CFG.hoverBlack + (Qt.legacy ? 0 : CFG.hoverBlackQ - CFG.restQ[1] * Qt.w)) * ease((CFG.blackClear - rz) / 0.3) + (F.yOff || 0), rz);
+      // (bow: lower over the white keys' fronts only; over the black keys as before, above their clearance, where it bobs
+      // freely: resting on it, Moonlight 1's left ring finger was still for 0.37 s)
+      // (rest round: lower over the black keys, restRound.black above their tops, in a hand not stretched wide)
+      const hb0 = CFG.hoverBlack + (Qt.legacy ? 0 : CFG.hoverBlackQ - CFG.restQ[1] * Qt.w), hb = f && !Qt.legacy ? hb0 + (1 - wideK) * (Math.min(hb0, BLACK_TOP + CFG.restRound.black - CFG.hoverY) - hb0) : hb0;
+      const rest = V(O.x + cy * ox + sy * oz, (f ? CFG.hoverY + (Qt.legacy ? 0 : CFG.bow.hover * (1 - ease((CFG.blackClear + 0.3 - rz) / 0.3))) : CFG.thumbRestY) + hb * ease((CFG.blackClear - rz) / 0.3) + (F.yOff || 0), rz);
       if (!f) { rest.add(F.rot([CFG.thumbContact[0], 0, 0])); rest.y -= CFG.thumbContact[1]; rest.z += CFG.thumbContact[2]; }
       // on its key: the key's surface at the strike point, as deep as the key is at s (it goes down from the contact, and up
       // after the release). After the release (off) the pad lets its key up: it eases rideUp off the key's surface over
@@ -2123,8 +2625,8 @@ export function createHands(piece, handOf, opts = {}) {
       const lifted = (p) => V(p.xs, !isBlack(p.pitch) && p.zs < CFG.slotZ + 0.05 ? BLACK_TOP + CFG.liftDeep : keyTop(p.pitch) + (isBlack(p.pitch) ? CFG.liftUpBlack : CFG.liftUp) * Qt.lift, p.zs);
       // the point above the key it has let go of (or is going to strike), carried along with the hand from the moment it let
       // go (or until it strikes): the finger moves with the hand, not toward a key the hand has left (or not yet reached)
-      const carried = (p, s) => F.W(frameAt(h, s, true).F.local(lifted(p)));
-      let cp, kFree = 0, nK = null, tFa = -1e9, tFb = 1e9, Sp = null, Sn = null, cE = null;
+      const carried = (p, s) => F.W(liveFrame(h, s, true).F.local(lifted(p)));
+      let cp, kFree = 0, nK = null, tFa = -1e9, tFb = 1e9, Sp = null, Sn = null, cE = null, lvd = null, kCalm = 0;
       const held = prev && t < prev.off + prev.ride;
       if (held) {                                       // on its key, from the contact until it has ridden up with it after the release
         cp = down(prev, t);
@@ -2147,20 +2649,57 @@ export function createHands(piece, handOf, opts = {}) {
           // off for a leap as the last key goes down: Op. 25's left little finger, after A-flat1 at 0.59 s, pointed straight
           // back at the bass for the whole half beat until its next bass note, the hand two octaves away.)
           const K = f ? F.W(baseL(F, f)) : null, st = f && (H.events[prev.ev].hurry || H.events[next.ev].leap) ? smoothstep(CFG.airReach[0], CFG.airReach[1], Math.max(A.distanceTo(K), B.distanceTo(K)) / LSUM[f]) : 0;
+          const AB = B.clone().sub(A);
           cp = A.lerp(B, u); cp.y += Math.sin(Math.PI * u) * CFG.arcUp * Math.min(1, Math.abs(B.x - A.x) / 2);
+          // (no-cross round: across the hand ahead of the rest, done approachLead before the contact)
+          if (!Qt.legacy) { const ld = Math.min(CFG.approachLead, CFG.approachShare * (tB - tA)), ux = ease((t - tA) / Math.max(1e-3, tB - tA - ld)); cp.addScaledVector(F.ax.x, AB.dot(F.ax.x) * (ux - u)); }
           // (S4 fix: from the start of the flight, eased in over airIn s, not half-way: after a hurried departure the finger
           // was left pointing back at its key for a third of the flight, Op. 25's left little finger at 0.59-0.62 s)
           if (st > 0) cp.lerp(rest, st * ease((t - tA) / CFG.airIn) * ease((tB - t) / Math.max(CFG.airIn, 0.4 * (tB - tA))));
         } else {                                        // back toward its place in the hand, and out again in time
+          // (liveliness: setting off across the hand toward the next key early, LIVE.prep of the time in the air, eased all
+          // the way; it was the last 0.3 s, after a still wait. Its height and depth, the finger's curl, still in the last
+          // 0.3 s: curled early toward a key near its knuckle, it went over the curl limit, free over-curled +10 %)
           cp = rest.clone();
           if (prev) cp = A.lerp(rest, ease((t - tA) / 0.3));
-          if (next) cp.lerp(B, 1 - ease((tB - t) / 0.3));
+          if (next) {
+            const wz = 1 - ease((tB - t) / 0.3), wx = LV ? 1 - ease((tB - t) / clamp(LIVE.prep[0] * (tB - tA), LIVE.prep[1], LIVE.prep[2])) : wz;
+            // (no-cross round: the rest of the way across, too, done approachLead before the contact)
+            const ldx = Qt.legacy ? 0 : CFG.approachLead, wzx = 1 - ease((tB - t - ldx) / (0.3 - ldx));
+            const lc = F.local(cp), lb = F.local(B);
+            // (early, only as far as its natural spread and LIVE.prepSpread past it, softly; the rest of the way in the last
+            // 0.3 s as before: waiting at its spread limit for up to a second, a finger 2-5 was "outside its spread", Moonlight)
+            let bx = lb[0];
+            if (f && LV) {
+              const nat = REST[f] + (f === 4 ? F.fan || 0 : f === 3 ? 0.4 * (F.fan || 0) : 0) + CFG.spreadRest, dir = f === 1 ? -1 : f === 2 ? Math.sign(bx - nat) : 1, e = dir * (bx - nat);
+              if (e > 0) bx -= dir * (e - LIVE.prepSpread * Math.tanh(e / LIVE.prepSpread));
+            }
+            cp = F.W([lc[0] + (bx - lc[0]) * wx + (lb[0] - bx) * wzx, lc[1] + (lb[1] - lc[1]) * wz, lc[2] + (lb[2] - lc[2]) * wz]);
+          }
         }
         // (S5: passing over the other hand in a crossing, drawn in to its place in the hand, by the arc's own easing)
         // (S5 fix: eased in from the release and out by the next strike, so the fingertip does not snap)
         if (F.tuck > 0) { const tw = Math.min(PATH.tuckIn, 0.5 * (tB - tA)); cp.lerp(rest, Math.min(1, F.tuck) * ease(Math.min((t - tA) / tw, (tB - t) / tw))); }
-        // (a finger in the air turns little more than sideFree[0] sideways at its knuckle, never sideFree[1]: it does not
-        // swing across toward a key the hand has left or not yet reached; this eases off as it leaves or strikes a key)
+        // (liveliness) its own gentle motion in the hand, eased in after it lets go and out before it strikes
+        if (lv) {
+          const kl = ease(Math.min((t - tA) / LIVE.fIn, (tB - t) / LIVE.fOut));
+          if (kl > 0) { const l0 = F.local(cp), o = lv[f]; cp = F.W([l0[0] + kl * o[0], l0[1] + kl * o[1], l0[2] + kl * o[2]]); lvd = F.rot([kl * o[0], kl * o[1], kl * o[2]]); }
+        }
+        // (rest round) calm (restRound.calm), a finger 2-5 goes down a little as its neighbours go down onto their keys
+        // (CFG.sympathy), softly toward the floors below (the white keys' freeFloor, the black keys' floorBlack)
+        if (f && !Qt.legacy) {
+          const RR = CFG.restRound;
+          kCalm = ease(Math.min((t - tA) / LIVE.fIn, (tB - t) / LIVE.fOut)) * smoothstep(RR.calm[0], RR.calm[1], tB - tA) * (1 - wideK);
+          if (kCalm > 0) {
+            const SY = CFG.sympathy;
+            let dy = 0;
+            for (let g = 0; g < 5; g++) if (SY.C[f][g]) dy += SY.C[f][g] * downOf(H.presses[g], t);
+            dy = SY.max * Math.tanh(dy / SY.max) * kCalm * (LV ? LV[h].scale(t) : 1);
+            const wz = ease((CFG.blackClear - cp.z) / 0.3), fl = WHITE_TOP + CFG.freeFloor + wz * Math.max(0, BLACK_TOP + RR.floorBlack - WHITE_TOP - CFG.freeFloor), g0 = cp.y - fl;
+            if (dy > 0 && g0 > 0) { const d = g0 - g0 * Math.exp(-dy / g0); cp.y -= d; cp.addScaledVector(F.ax.z, SY.back * d); }
+          }
+        }
+        // (k: how far it is from a key it leaves or strikes, eased; the other limits below are eased in and out by it)
         const k = ease(Math.min((t - tA) / wr, (tB - t) / wd));
         let l = F.local(cp);
         kFree = k;
@@ -2172,15 +2711,8 @@ export function createHands(piece, handOf, opts = {}) {
           if (need > 0) { cp = F.W([l[0], l[1] + 0.5 * k * need, l[2] - k * need]); l = F.local(cp); }
         }
         if (f > 0) {
-          const K = MCP_L[f], lx = l[0] - K[0], lz = l[2] - K[2], r = Math.hypot(lx, lz);
-          const a = Math.atan2(Math.abs(lx), -lz), a0 = CFG.sideFree[0], a1 = CFG.sideFree[1];
-          // (fingers round 2: less the nearer it lies straight behind or in front of its knuckle, where the side it turns to
-          // flips: Cornfield Chase's left index finger, let go of D4 at 110.31 s behind its knuckle, jumped 0.9 in 1/600 s)
-          const kk = k * smoothstep(0, CFG.sideFlip, Math.abs(lx));
-          if (kk > 0 && r > 1e-6 && a > a0) {
-            const b = a0 + (a1 - a0) * Math.tanh((a - a0) / (a1 - a0)), c = a + kk * (b - a);
-            cp = F.W([K[0] + Math.sign(lx) * r * Math.sin(c), l[1], K[2] - r * Math.cos(c)]);
-          }
+          // (its sideways turn at the knuckle: CFG.side, for every finger in every state, below, after the order of the free
+          // fingers; it was sideFree here, 40-55 deg for a free finger, and none on a key)
           // (fingers round 1) nor does it reach more than spreadFree beyond its natural spread (its rest place across the hand,
           // fanned) toward a key the hand has left or not yet reached, softly; eased in over spreadIn[0] s after it lets go, and
           // out over the last spreadIn[1] s before it strikes. (Cornfield Chase's left little finger at 103.5 s, free, pointed
@@ -2198,12 +2730,16 @@ export function createHands(piece, handOf, opts = {}) {
         }
         // (over the black keys, a fingertip in the air keeps above their tops: carried along as the hand comes forward, it
         // would otherwise sweep through them)
-        const clr = BLACK_TOP + CFG.liftDeep, wb = ease((CFG.blackClear - cp.z) / 0.3);
+        // (rest round: calm, floorBlack above them)
+        const clr = BLACK_TOP + CFG.liftDeep - kCalm * (CFG.liftDeep - CFG.restRound.floorBlack), wb = ease((CFG.blackClear - cp.z) / 0.3);
         if (cp.y < clr && wb > 0) cp.y += (clr - cp.y) * wb;
         // (fingers round 1) nor does it go below freeFloor above the white keys, away from a key it leaves or strikes (k): a key
         // it let go of while the hand was lifted over the other (S5), carried along as the hand came down again, took the
         // fingertip into the keys beside it (Interstellar's right little finger, 0.13 into D5 at 115.0 s)
         if (cp.y < WHITE_TOP + CFG.freeFloor) cp.y += (WHITE_TOP + CFG.freeFloor - cp.y) * k;
+        // (liveliness) ... and bobs up a little with its curl, above those floors (resting on them, a fingertip over the
+        // black keys was held still in the world while the hand breathed: Gymnopedie's left ring finger at 110.3 s)
+        if (lv) cp.y += lv[f][3] * ease(Math.min((t - tA) / LIVE.fIn, (tB - t) / LIVE.fOut));
         // (and a free finger 2-5 stays over the keys, freeFront in from their front edge at most: carried along as the hand
         // turned and moved on, Cornfield Chase's left little finger, let go of G1 at 101.47 s, lay out sideways in front of
         // the keys)
@@ -2235,7 +2771,10 @@ export function createHands(piece, handOf, opts = {}) {
           // (fingers round 2: as it leaves, by the time since it let go alone, not by its height too: rising fast, as the
           // finger let go of D4 it swung across 2 units in 0.006 s, Cornfield Chase's left index finger at 110.33 s)
           const k = (rel && !Qt.legacy ? 1 : 1 - smoothstep(CFG.slotUp[0], CFG.slotUp[1], cp.y)) * ease(2 * fade);
-          if (k > 0) cp.x += (p.xs - cp.x) * k;
+          // (no-cross round: leaving, it is held back over its key by slotDrag at most, softly: as the hand leapt away, a
+          // finger held over the key it had let go of swung across its neighbours, Cornfield Chase's left ring finger off B2
+          // at 89.87 s, 48 deg)
+          if (k > 0) { const dx = (p.xs - cp.x) * k; cp.x += rel && !Qt.legacy ? CFG.slotDrag * Math.tanh(dx / CFG.slotDrag) : dx; }
         }
         // (the pad meets a key along its normal: eased in from the world's up as the finger strikes, and out as it leaves)
         if ((prev && t - tA < wr) || (next && tB - t < wd)) {
@@ -2245,6 +2784,50 @@ export function createHands(piece, handOf, opts = {}) {
           nK.normalize();
         }
       }
+      ST.push({ prev, held, cp, kFree, nK, tFa, tFb, Sp, Sn, lvd, kCalm });
+    }
+    // (liveliness) calm free fingers 2-5 keep their order across the hand: each fingertip's contact point at least LIVE.order
+    // from its neighbour's, softly (LIVE.orderSoft), by at most about orderMax. Only between calm fingers (calm: a finger
+    // resting in the hand for a free stretch of more than orderGap[1] s, from orderGap[0], eased in over orderIn[0] s after
+    // it lets go and out over orderIn[1] s before it strikes; or one on its key, eased in after its contact and out before
+    // its release): a finger in a quick flight to its next key, pushing or pushed, made its neighbours jolt (tip jolts
+    // +20-40 % in the Revolutionary and Op. 25). The free one gives way, of two free ones the one further from its place.
+    if (LV && LIVE.order > 0) {
+      const [i0, i1] = LIVE.orderIn, calm = ST.map((S) => {
+        if (S.held) return S.prev.tc == null ? 0 : ease(Math.min((t - S.prev.tc) / i0, (S.prev.off + S.prev.ride - t) / i1));
+        const g = S.tFb - S.tFa;
+        return smoothstep(LIVE.orderGap[0], LIVE.orderGap[1], g) * ease(Math.min((t - S.tFa) / i0, (S.tFb - t) / i1));
+      });
+      const mo = LIVE.order, so = LIVE.orderSoft, x0 = ST.map((S) => F.local(S.cp)[0]);
+      for (let sweep = 0; sweep < 2; sweep++) for (let f = 1; f < 4; f++) {
+        const a = ST[f], b = ST[f + 1], w = Math.min(calm[f], calm[f + 1]);
+        if (w <= 0 || (a.held && b.held)) continue;
+        const la = F.local(a.cp), lb = F.local(b.cp), d = lb[0] - la[0];
+        if (d >= mo + 6 * so) continue;
+        // (the one further from its own place in the hand gives way)
+        const ra = a.held ? 0 : (0.1 + Math.abs(la[0] - REST[f] - (f === 3 ? 0.4 * (F.fan || 0) : 0))) ** 2, rb = b.held ? 0 : (0.1 + Math.abs(lb[0] - REST[f + 1] - (f + 1 === 4 ? F.fan || 0 : f + 1 === 3 ? 0.4 * (F.fan || 0) : 0))) ** 2;
+        const corr = w * LIVE.orderMax * Math.tanh((mo + so * Math.log1p(Math.exp((d - mo) / so)) - d) / LIVE.orderMax), fa = ra / (ra + rb);
+        a.cp = F.W([la[0] - corr * fa, la[1], la[2]]); b.cp = F.W([lb[0] + corr * (1 - fa), lb[1], lb[2]]);
+      }
+      // (a finger moved aside goes no further than orderSpread beyond its natural spread, as poseHand's spreadFree measures
+      // it, softly: past it, it was "stretched outside its spread" in 100-300 frames of Moonlight, Gymnopedie and Fur Elise)
+      for (let f = 1; f < 5; f++) {
+        if (ST[f].held) continue;
+        const l = F.local(ST[f].cp), nat = REST[f] + (f === 4 ? F.fan || 0 : f === 3 ? 0.4 * (F.fan || 0) : 0) + CFG.spreadRest;
+        const dir = f === 1 ? -1 : f === 2 ? Math.sign(l[0] - nat) : 1, e0 = dir * (x0[f] - nat), e1 = dir * (l[0] - nat), base = Math.max(e0, 0);
+        if (e1 <= base) continue;
+        const sl = Math.max(0.02, LIVE.orderSpread - base);
+        ST[f].cp = F.W([nat + dir * (base + sl * Math.tanh((e1 - base) / sl)), l[1], l[2]]);
+      }
+    }
+    // (finger limits) every finger 2-5 within its sideways limits at the knuckle (CFG.side), and neighbours never closing in
+    // on each other (their lines crossing in front of the hand); free ones give way
+    // (no-cross round: in the sampler, the no-cross turns are recorded (nc); else the smoothed series is applied)
+    let ncRec = null;
+    if (!Qt.legacy) { if (sampling) { ncRec = [0, 0, 0, 0, 0]; sideLimit(F, ST, t, ncRec); } else sideLimit(F, ST, t, null, smoothReady ? smoothNC(h, t) : null); }
+    for (let f = 0; f < 5; f++) {
+      const { prev, held, kFree, nK, tFa, tFb, Sp, Sn, lvd, kCalm } = ST[f];
+      let cp = ST[f].cp, cE = null;
       if (prev && t >= prev.on && t < prev.off) heat[f] = 0.55 + 0.45 * Math.exp(-(t - prev.on) / 0.35);
       const m = knuckle(F, f, cp);
       // (a thumb stretched nearly straight from its low base would lie across the next key: in the air it is held a little
@@ -2256,7 +2839,9 @@ export function createHands(piece, handOf, opts = {}) {
       // they are (the measuring tool knows each finger's target by them).
       const upF = f === 0 ? upThumb : up, maxB = f === 0 ? 1.2 : 1.9;
       const dh = Math.hypot(cp.x - m.x, cp.z - m.z) || 1, fwd = V((cp.x - m.x) / dh, 0, (cp.z - m.z) / dh);
-      const dip = f ? Qt.dip : 0.5;
+      // (bow: a free finger's last joint bends at least bow.dip as much as its middle one, eased by kFree: a rounder arch
+      // toward the palm; on its key the posture's own, the lyrical posture's flat fingers 0.3)
+      const dip = f ? (Qt.legacy ? Qt.dip : Qt.dip + Math.max(0, CFG.bow.dip - Qt.dip) * kFree) : 0.5;
       let J = solveChain(m, tipTarget(f, cp, fwd, Qt.legacy || !f ? CFG.beta0[f] : Qt.beta[f]), SEG[f], maxB, upF, dip);   // (posture presets: from the posture's own angle)
       if (!fast && !scan) for (let i = 1; i < CFG.ikPasses - 1; i++) J = solveChain(m, tipTargetExact(f, cp, J, F, nK) || tipTarget(f, cp, fwd, distalBeta(J)), SEG[f], maxB, upF, dip);
       // (fingers round 2: the touching scan takes the pad table here too: the exact pad was half its time, and createHands
@@ -2294,7 +2879,8 @@ export function createHands(piece, handOf, opts = {}) {
           // hand, with the tip joint where it is now relative to the pad (dP, dN: knuckle to tip joint there)
           const ox = T.x - cp.x, oy = T.y - cp.y, oz = T.z - cp.z, dS = (S) => Math.hypot(S.x + ox - m.x, S.y + oy - m.y, S.z + oz - m.z);
           const dP = Sp ? dS(Sp) : 0, dN = Sn ? dS(Sn) : 0;
-          const c0 = curlOf(CFG.curlFree[0], Qt), c1 = curlOf(CFG.curlFree[1], Qt);
+          // (rest round: rounder in a hand not stretched wide, restRound.curl)
+          const RC = CFG.restRound.curl, kr = (1 - wideK) * CFG.restRound.curlBy[f], c0 = curlOf(CFG.curlFree[0], Qt) + kr * (curlOf(RC[0], Qt) - curlOf(CFG.curlFree[0], Qt)), c1 = curlOf(CFG.curlFree[1], Qt) + kr * (curlOf(RC[1], Qt) - curlOf(CFG.curlFree[1], Qt));
           const s0 = curlD(f, c0 + CFG.curlSoft, dip), s1 = curlD(f, c0, dip), r0 = curlD(f, c1 - CFG.curlSoft, dip), r1 = curlD(f, c1, dip);
           const kP = Sp ? 1 - ease((t - tFa) / (CFG.curlBack * CFG.freeOut)) : 0, kN = Sn ? 1 - ease((tFb - t) / (CFG.curlBack * CFG.freeIn)) : 0;
           const d0 = s0 + Math.max(kN * Math.max(0, dN - s0), kP * Math.max(0, dP - s0)), d1 = d0 + s1 - s0;
@@ -2304,7 +2890,7 @@ export function createHands(piece, handOf, opts = {}) {
           const [q0, q1] = CFG.curlRelax, rP = q0 + q1 * (r0 - eP) / LSUM[f], rN = q0 + q1 * (r0 - eN) / LSUM[f];
           const e0 = eS + (r0 - eS) * ease5(Math.min((t - tFa) / rP, (tFb - t) / rN)) * smoothstep(CFG.curlSpan[0], CFG.curlSpan[1], tFb - tFa);
           cE = [e0 - (r0 - r1), e0];
-          curlOut(T, m, cE[0], cE[1], F, padLookup(f, Qt.beta[f]).below);
+          curlOut(T, m, cE[0], cE[1], F, padLookup(f, Qt.beta[f]).below, kCalm);
         }
         if (f && T.z > CFG.freeFront) T.z += (CFG.freeFront - T.z) * kFree;
       }
@@ -2343,7 +2929,7 @@ export function createHands(piece, handOf, opts = {}) {
       }
       // (curl round) lifted out of a black key, it is carried out along the hand again, at its new height, so that it does not
       // curl more for being lifted
-      if (cE && !Qt.legacy && !fast) curlOut(T, m, cE[0], cE[1], F, padLookup(f, Qt.beta[f]).below);
+      if (cE && !Qt.legacy && !fast) curlOut(T, m, cE[0], cE[1], F, padLookup(f, Qt.beta[f]).below, kCalm);
       // (fingers round 2) a finger 2-5 holding a white key whose last bone, as posed, goes into a black key beside it stands
       // steeper on its pad, its pad where it was: skinSteep per unit its skin lies inside, at most skinSteepMax, twice (a
       // continuous function of the pose, so it does not snap). (Its flat last bone reached back under the black key, or
@@ -2366,12 +2952,16 @@ export function createHands(piece, handOf, opts = {}) {
         const lT = F.local(T), K = baseL(F, f), a = K[2] - lT[2], s = CFG.foldSoft;
         if (a < CFG.foldMin + 6 * s) { const a2 = CFG.foldMin + s * Math.log1p(Math.exp((a - CFG.foldMin) / s)); T.copy(F.W([lT[0], lT[1], K[2] - a2])); }
       }
+      // (arch round) a free finger 2-5 held at a limit (the curl limit, its sideways limits, the floor over the black keys)
+      // keeps liveAfter of its own gentle motion (liveliness) all the same: held there with the knuckles higher, the
+      // Gymnopedie's left index finger at 110 s was dead still for 0.7 s
+      if (f && lvd && !held && !Qt.legacy) T.addScaledVector(lvd, CFG.liveAfter);
       J = fast || scan ? solveChain(m, T, SEG[f], maxB, upF, dip) : solveFinger(m, T, SEG[f], maxB, upF, dip);
       joints.push(J);
     }
     const wrist = F.W(WRIST_L);
     // (toHand, world -> hand, is also the palm's frame in the shader)
-    return { joints, wrist, elbow, heat, side, toHand: F.toHand, O, yaw: F.yaw, pitch: F.pitch, roll: F.roll, fan: F.fan || 0 };
+    return { joints, wrist, elbow, heat, side, toHand: F.toHand, O, yaw: F.yaw, pitch: F.pitch, roll: F.roll, fan: F.fan || 0, nc: ncRec, onKey: sampling ? ST.map((S) => (S.held ? 1 : 1 - (S.kFree ?? 0))) : null };
   }
 
   // ---- (S5) the hands kept from touching. With the paths apart, the crossings' posture and the close hands' depths, the
@@ -2392,13 +2982,13 @@ export function createHands(piece, handOf, opts = {}) {
     plan.apart = [];
     if (!both) return 0;
     // the capsules, in the hand's frame where they do not follow a finger's joints: [bone radius r25, r90]
-    const RF = [[[0.57, 0.67], [0.37, 0.49], [0.25, 0.40]], [[0.30, 0.40], [0.30, 0.37], [0.22, 0.30]], [[0.33, 0.45], [0.29, 0.37], [0.25, 0.33]],
-      [[0.30, 0.41], [0.28, 0.32], [0.23, 0.29]], [[0.26, 0.36], [0.24, 0.26], [0.21, 0.25]]];
+    const RF = /* x1.25 for the fuller fingers (handmesh v43) */ [[[0.712, 0.838], [0.463, 0.613], [0.312, 0.5]], [[0.375, 0.5], [0.375, 0.463], [0.275, 0.375]], [[0.413, 0.562], [0.362, 0.463], [0.312, 0.413]],
+      [[0.375, 0.512], [0.35, 0.4], [0.288, 0.362]], [[0.325, 0.45], [0.3, 0.325], [0.263, 0.312]]];
     // (the metacarpals from their bases in the palm, as the model has them: handmesh.js PROPORTIONS moves them)
     const MB = ANATOMY && ANATOMY.meta ? ANATOMY.meta : [[0.71, -0.57, 3.11], [0.71, -0.57, 3.11], [1.56, -0.61, 2.64], [1.56, -0.61, 2.64]];
     const META = [[MB[0], 1, [0.50, 0.83]], [MB[1], 2, [0.39, 0.67]], [MB[2], 3, [0.50, 0.64]], [MB[3], 4, [0.39, 0.63]]];
     const capsOf = (h, t, fast) => {
-      const P = poseHand(h, t, fast, true), F = frameAt(h, t, true).F, C = [];
+      const P = poseHand(h, t, fast, true), F = liveFrame(h, t, true).F, C = [];
       for (let f = 0; f < 5; f++) for (let k = 0; k < 3; k++) C.push([P.joints[f][k], P.joints[f][k + 1], RF[f][k]]);
       for (const [head, f, r] of META) C.push([F.W(head), P.joints[f][0], r]);
       const w0 = F.W(MB[0]);
@@ -2439,6 +3029,8 @@ export function createHands(piece, handOf, opts = {}) {
     // while it plays leaves its fingers short of their keys and hanging down onto the other hand (Mozart's Fantasia 125.7
     // s), so there the remedies tried are scored apartPlay[1] worse for that. (Everywhere, it moved Op. 25's hands in
     // depth into the keys beside them: skin in other keys 9 -> 89.)
+    // (arch round: outside a crossing too, lifting a playing hand while the other is free: with the knuckles higher the
+    // coin fell the other way where two thumbs met, and the hand playing was lifted off its key, Fur Elise 17.67 s)
     const playing = (h, t) => plan[h].presses.some((pr) => {
       let lo = 0, hi = pr.length; while (lo < hi) { const m2 = (lo + hi) >> 1; if (pr[m2].tc <= t + PATH.apartPlay[0]) lo = m2 + 1; else hi = m2; }
       for (let j = lo - 1, n = 0; j >= 0 && n < 4; j--, n++) if (pr[j].off + pr[j].ride > t - 0.05) return true;
@@ -2479,7 +3071,7 @@ export function createHands(piece, handOf, opts = {}) {
           let best = Infinity, mb;
           // (posture presets: tried at its full size too: a hand lifted by 1 that still touches the other may part from it by
           // 2.2 or not at all, as the right hand lifted over the left one sharing Fur Elise's E5 at 16.4 s, its thumb on the key)
-          for (const k of opts) { let p = 0; for (const sz of LEG ? [PATH.apartTry] : [PATH.apartMax]) { apartTry[k] = sz; p += touch(t)[0]; } p += (ci >= 0 && k < 2 && playing(k, t) ? PATH.apartPlay[1] : 0); apartTry[k] = 0; if (p < best - 1e-9) { best = p; mb = k; } }
+          for (const k of opts) { let p = 0; for (const sz of LEG ? [PATH.apartTry] : [PATH.apartMax]) { apartTry[k] = sz; p += touch(t)[0]; } p += (k < 2 && playing(k, t) && (ci >= 0 || (!LEG && !playing(1 - k, t))) ? PATH.apartPlay[1] : 0); apartTry[k] = 0; if (p < best - 1e-9) { best = p; mb = k; } }
           if (mb === undefined) continue;
           if (m === undefined) { apartRuns.push(run); run.m = mb; }
           m = mb;
@@ -2539,6 +3131,7 @@ export function createHands(piece, handOf, opts = {}) {
     droppedLeap: leaps.droppedLeap[0] + leaps.droppedLeap[1], late: leaps.late[0] + leaps.late[1], lunge: leaps.lunge[0] + leaps.lunge[1], rescued: plan.stats.rescued, rescueRefused: plan.stats.refused, crossings: crossings.length, unisons, spreadEvents: plan.stats.spreadEvents,
     stretched: plan.stats.stretched, wideDropped: plan.stats.wideDropped, classes: plan.stats.classes,
     leaps: leaps, moves: plan.map((H) => H.moves.length), pathMs: Math.round(pathMs * 10) / 10, apartMs: Math.round(apartMs * 10) / 10, pathIters, pathUnsettled };
+  smoothReady = !LEG;
   return { plan, played, pose: (t) => [poseHand(0, t), poseHand(1, t)], keyDepth, stats, keyLayout };
 }
 

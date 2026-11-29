@@ -8,7 +8,8 @@ import { buildScore } from './score.js?v=20';
 import { buildSheet } from './sheet.js?v=9';
 import { buildPaper, HAND_PAIRS, PAPERS, PAPER_DEFAULT, FINISHES, FINISH_DEFAULT, CORNER_STYLES, CAM_MOVES, SHINE_DEFAULT, CAM, stillFit } from './paper.js?v=80'; // v80: the play point past the middle (openAt glide, centred shadow window)
 import { loadGlyphs } from './glyphs.js?v=2';
-import { buildKeys } from './keys.js?v=84';   // v84: curl fix (the curl limit kept on near the keys and in fast passages: a free finger never curls more than it plays; fingertips no longer dip into each black key as the hand slides across them); v83: curl round (a curl limit: free fingers a gentle arch, never a claw; strikes and holds not hooked); v82: fingers round 2 (the hand leans toward a key out of reach at the strike, no snap as a finger lets go, fingers never fold under the hand); v81: fingers round 1 (a held note let go early instead of a finger stretched straight, free fingers within their spread, strikes out of reach moved to the key's front); v80: posture fixes (fingers only as deep between the black keys as they fit), the Black keys setting; v79: hand posture (lyrical, classical, auto), black keys as on a real piano; v78: hand proportions (longer, slimmer fingers, a smaller palm); v77: S5 review fixes (no finger snaps, hand-over-hand crossings); v76: hand motion S5 (two hands); v75: S0-S4 + all the view work (framing, dark notes, appear, play point, hands look, piano side)
+import { buildKeys } from './keys.js?v=99';   // v99: slimmer fingers (handmesh v46); v98: Rising jellyfish (noteLook 'rise'); v97: the notes as Jellyfish (opts.noteLook, setNoteLook); v96: the hands' colours for In the dark (handColors); v95: merged: free fingers rest low and curved + finger proportions, with light and burst (Colours in Keys + hands, the struck key's burst, light sources kept in Side light)
+import { createFloat, FLOAT_KINDS, FLOAT_OLD } from './float.js?v=4';   // v4: In the dark: Rising mist and Music river (nothing masked: seen by the light that reaches it), gold flakes; v3: the paint looks as lit veins of translucent ink, feathered into the dark; the mask follows the in-scene fade (uApply); v2: In the dark: smoke, marbled ink, teal and gold, hot and cold (fluids, in time with the music) and gold flakes, at any darkness; v1: silk ribbon, glass drops, gold flakes
 import { buildBeams } from './beams.js?v=45'; // v45: the bursts at the keys in their own sprites, the puff's core capped
 
 const THEMES = {
@@ -118,6 +119,57 @@ function depthOfField() {
     dispose() { material.dispose(); quad.geometry.dispose(); } };
 }
 
+// "Side light" in the hand pictures (the Look tab's Light; keys.js SIDE_LIGHT lights the keys and hands from one side):
+// over the whole picture, a fade from full light on the side the light comes from into complete black on the other, wide
+// and soft. Across the picture (0 at the lit edge, 1 at the far one) it keeps all the light up to from[0], none from
+// from[1] on, and between them falls by a smoothstep that is even to the eye (gamma: the share in linear light is the
+// share to the eye raised to this power: 2.2 in "Sheet music + hands", drawn without tone mapping; 1.5 in "Keys + hands",
+// whose filmic tone mapping already darkens the low end steeply, so the fade did not reach its middle before going black). What is brighter than white there is a light source (a key's flash, the line of
+// light, the glowing notes, a struck key's embers): above hot[0] (linear) it keeps up to `keep` of what lies over it,
+// so a flash still shows in the dark as a point of light without lighting the dark side up. dither: a faint noise of
+// about one level of the finished 8-bit picture, so the long, slow fade never shows bands. In "Keys + hands" the fade is
+// drawn in the scene itself, on the lamp's light only (keys.js, handmesh.js HAND_SIDE_GLSL: the keys, hands and case
+// fade, while a struck key's glow, the light its burst throws on the keys and fingers round it, the embers and, mostly,
+// the falling notes shine out of the dark); this pass then only adds the dither (uApply 0).
+const SIDE_FADE = { from: [0.1, 0.95], gamma: { comb: 2.2, keys: 1.5 }, hot: 1.0, keep: 0.4, dither: 1 };
+const SIDE_FADE_FRAG = `
+uniform sampler2D tDiffuse; uniform float uRight, uGamma, uHot, uKeep, uDither, uDark, uApply; uniform vec2 uFrom; varying vec2 vUv;
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec4 c = texture2D(tDiffuse, vUv);
+  float u = uRight > 0.5 ? 1.0 - vUv.x : vUv.x;
+  float e = 1.0 - smoothstep(uFrom.x, uFrom.y, u);
+  if (uDark < 1.0) e = 1.0 - uDark * (1.0 - e);        // (the far side's darkness below full: it keeps some light)
+  float g = pow(e, uGamma);
+  float m = max(max(c.r, c.g), c.b);
+  float k = mix(g, 1.0, uKeep * max(m - uHot, 0.0) / max(m, 1e-4));
+  vec3 o = c.rgb * mix(1.0, k, uApply);
+  if (k < 1.0 && max(max(o.r, o.g), o.b) > 1e-5) {   // (a triangular noise of about one 8-bit level, in the picture's own steps)
+    float n = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + vec2(47.0, 17.0)) - 1.0) * uDither / 255.0;
+    o = pow(max(pow(o, vec3(1.0 / 2.2)) + n, 0.0), vec3(2.2));
+  }
+  gl_FragColor = vec4(o, c.a);
+}`;
+function sideFade() {
+  const material = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, uRight: { value: 0 }, uGamma: { value: SIDE_FADE.gamma.comb }, uHot: { value: SIDE_FADE.hot }, uKeep: { value: SIDE_FADE.keep }, uDither: { value: SIDE_FADE.dither }, uDark: { value: 1 }, uApply: { value: 1 }, uFrom: { value: new THREE.Vector2(...SIDE_FADE.from) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: SIDE_FADE_FRAG, depthTest: false, depthWrite: false });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  quad.frustumCulled = false;
+  return { enabled: false, needsSwap: true, clear: false, renderToScreen: false, material, float: null,
+    setSize() {},
+    render(renderer, writeBuffer, readBuffer) { material.uniforms.tDiffuse.value = readBuffer.texture; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); renderer.render(quad, cam);
+      if (this.float) this.float(renderer, this.renderToScreen ? null : writeBuffer, readBuffer); },   // (what floats in the dark, over the fade: float.js)
+    dispose() { material.dispose(); quad.geometry.dispose(); } };
+}
+// The two sliders of the far side with Side light: its darkness (dark: 0, no fade at all, up to 1, complete black, as
+// designed) and the fade's length (len: 0, short and steep, black from a little past the middle, up to 1, long and soft,
+// only the far edge going dark; 0.5, the default, is SIDE_FADE.from). fromAt: the fade's from[] for a length.
+const SIDE_LEN = { short: [0.05, 0.55], long: [0.15, 1.25], def: 0.5 };
+const sideFrom = (v) => {
+  const [a, b, k] = v <= SIDE_LEN.def ? [SIDE_LEN.short, SIDE_FADE.from, v / SIDE_LEN.def] : [SIDE_FADE.from, SIDE_LEN.long, (v - SIDE_LEN.def) / (1 - SIDE_LEN.def)];
+  return [a[0] * (1 - k) + b[0] * k, a[1] * (1 - k) + b[1] * k];
+};
+
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -138,8 +190,8 @@ export function createStage(canvas) {
   const composer = new THREE.EffectComposer(renderer, target);
   const renderPass = new THREE.RenderPass(new THREE.Scene(), camera);
   const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(960, 540), 0.6, 0.5, 0.8);
-  const dof = depthOfField();
-  composer.addPass(renderPass); composer.addPass(dof); composer.addPass(bloom); composer.addPass(new THREE.OutputPass());
+  const dof = depthOfField(), side = sideFade();
+  composer.addPass(renderPass); composer.addPass(side); composer.addPass(dof); composer.addPass(bloom); composer.addPass(new THREE.OutputPass());
   const bloomMips = [...bloom.compositeMaterial.uniforms.bloomFactors.value];
   // The "Sheet music + hands" picture: the paper's sheet music in the top part, the keyboard and hands in the bottom part
   // (on a backdrop of the same paper), and the light between them over the whole picture. One pass draws all three.
@@ -233,18 +285,37 @@ export function createStage(canvas) {
       S.keysView.render(this.t, camKeys, { effects: S.effects, motion: S.motion, powder: atKeys(S.powder), flash: atKeys(S.flash) });
       readBuffer.viewport.set(0, 0, W, hb); readBuffer.scissor.set(0, 0, W, hb); r.setRenderTarget(readBuffer);
       r.clearDepth(); r.render(S.keysView.scene, camKeys);
+      if (S.darkFloat !== 'none') { S.keysView.keyPoint(60, floatV).project(camKeys); S.floatAt = { lineY: ((floatV.y * 0.5 + 0.5) * hb) / H, cam: camKeys, ky: hb / H }; }   // (where the keys are, for what floats in the dark)
       // the light between them
       readBuffer.viewport.set(0, 0, W, H); readBuffer.scissor.set(0, 0, W, H); readBuffer.scissorTest = false; r.setRenderTarget(readBuffer);
       // (and the fade in at the start and out at the end, over everything: smooth to the eye, as linear light ^2.2)
       S.beamFeed(this.t, { W, H, ht, hb, dy, fade: Math.pow(S.paper.probe.fade, 2.2) });
+      if (S.beamLine) S.beamLine.visible = S.keyLine && S.light !== 'side';
       r.clearDepth(); r.render(S.beams.scene, S.beams.cam);
       r.autoClear = keepAuto;
     } }; // how much each blur size adds (the paper look keeps only the small ones)
 
+  // What floats in the dark side of Side light (float.js): made the first time it is wanted, drawn over the fade, lit
+  // by the lamp, by the picture's lit side and by the key flashes (keys.js lit, placed where their keys are drawn).
+  const floatV = new THREE.Vector3();
+  let floater = null, floatCount = 0;
+  const floatKeyU = new Float32Array(128);
+  side.float = (r, target, readBuffer) => {
+    floatCount = 0;
+    if (S.darkFloat === 'none' || !(S.view === 'keys' || S.view === 'sheetkeys') || !S.keysView || !S.floatAt) return;
+    if (!floater) floater = createFloat();
+    const u = side.material.uniforms, at = S.floatAt;
+    const flashes = (S.keysView.lit ? S.keysView.lit() : []).map((f) => { S.keysView.keyPoint(f.pitch, floatV).project(at.cam); return { x: floatV.x * 0.5 + 0.5, y: (floatV.y * 0.5 + 0.5) * at.ky, heat: f.heat, color: f.color }; });
+    for (let p = 21; p <= 108; p++) { S.keysView.keyPoint(p, floatV).project(at.cam); floatKeyU[p] = floatV.x * 0.5 + 0.5; }   // (each key's place across the picture)
+    floatCount = floater.draw(r, target, { kind: S.darkFloat, t: S.floatT, amount: S.floatAmount, piece: S.piece, W: readBuffer.width, H: readBuffer.height, lineY: at.lineY, right: S.lightSide === 'right',
+      view: S.view === 'keys' ? 'keys' : 'comb', scene: readBuffer.texture, flashes, fadeAll: S.view === 'sheetkeys' && S.paper ? Math.pow(S.paper.probe.fade, 2.2) : 1,
+      fade: { from: u.uFrom.value, gamma: u.uGamma.value, hot: u.uHot.value, keep: u.uKeep.value, dark: u.uDark.value, apply: u.uApply.value },
+      keyU: floatKeyU, handOf: S.keysView.handOf, handColors: S.keysView.handColors ? S.keysView.handColors() : null });
+  };
   const clip = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)]; // hide the part of a note that has passed the keys
   const dot = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   const beamTex = canvasTex(32, 128, (g, w, h) => { const r = g.createLinearGradient(0, h, 0, 0); r.addColorStop(0, 'rgba(255,255,255,.95)'); r.addColorStop(0.25, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); });
-  const S = { sleeves: true, powder: AT_KEYS.def, flash: AT_KEYS.def, look: 'paper', title: null, composer: '', mark: '', glyphs: null, hands: 'rose', paperTone: PAPER_DEFAULT, finish: FINISH_DEFAULT, trails: false, corner: 'off', cornerK: 0.5, dark: 0, cornerDark: 0, sparks: 0, zap: 0, current: 0, cracks: 0, race: 0, ballStyle: 'light', camMove: 'steady', shine: SHINE_DEFAULT, ballK: 0.5, notes: 'trails', ribbon: true, dots: true, strip: 'notes', paths: true, sheet: null, sheetCam: 'side', glow: 0.45, sky: 'stars', landing: 'sparks', score: null, theme: 'aurora', camera: 'front', trail: null, pool: [], labels: true, effects: true, motion: true, piece: null, view: 'piano', voices: [], mic: null, flight: null, scene: null, keys: [], items: [], beams: [], live: new Map(), far: 60, cam: null };
+  const S = { light: 'room', lightSide: 'left', sideDark: 1, sideLen: SIDE_LEN.def, darkFloat: 'none', floatAmount: 0.5, floatAt: null, keyLine: true, noteLook: 'bars', pianoPos: 'lower', sleeves: true, powder: AT_KEYS.def, flash: AT_KEYS.def, look: 'paper', title: null, composer: '', mark: '', glyphs: null, hands: 'rose', paperTone: PAPER_DEFAULT, finish: FINISH_DEFAULT, trails: false, corner: 'off', cornerK: 0.5, dark: 0, cornerDark: 0, sparks: 0, zap: 0, current: 0, cracks: 0, race: 0, ballStyle: 'light', camMove: 'steady', shine: SHINE_DEFAULT, ballK: 0.5, notes: 'trails', ribbon: true, dots: true, strip: 'notes', paths: true, sheet: null, sheetCam: 'side', glow: 0.45, sky: 'stars', landing: 'sparks', score: null, theme: 'aurora', camera: 'front', trail: null, pool: [], labels: true, effects: true, motion: true, piece: null, view: 'piano', voices: [], mic: null, flight: null, scene: null, keys: [], items: [], beams: [], live: new Map(), far: 60, cam: null };
   const labelMats = new Map(), ray = new THREE.Raycaster(), point = new THREE.Vector2(), bufSize = new THREE.Vector2();
   const paperLook = () => S.view === 'sheet' && S.look === 'paper';
   const paperIn = () => paperLook() || S.view === 'sheetkeys'; // (the pictures with the paper in them)
@@ -293,8 +364,11 @@ export function createStage(canvas) {
       flat = Object.fromEntries(Object.entries(FLAT).map(([k, c]) => [k, stillFit(c, lo, hi, c.margin[0], c.margin[1])]));
       const handColors = S.paper.hands.map((c) => c.clone());
       const tone = (PAPERS.find((p) => p.id === S.paperTone) || PAPERS[0]).swatch;
-      S.keysView = buildKeys(THEMES[S.theme], { canvasTex, dot, env }, S.piece, { style: S.glass, handLook: S.handLook, handPosture: S.handPosture, keyLayout: S.keyLayout, sleeves: S.sleeves, combined: true, bars: S.combBars, keyRange: S.keyRange || 'piano', noBackdrop: true, handColors, floor: tone[0] });
+      S.keysView = buildKeys(THEMES[S.theme], { canvasTex, dot, env }, S.piece, { style: S.glass, handLook: S.handLook, handPosture: S.handPosture, keyLayout: S.keyLayout, sleeves: S.sleeves, light: S.light, lightSide: S.lightSide, keyLine: S.keyLine, noteLook: S.noteLook, pianoPos: S.pianoPos, combined: true, bars: S.combBars, keyRange: S.keyRange || 'piano', noBackdrop: true, handColors, floor: tone[0] });
       S.beams = buildBeams({ dot });
+      // (the line of light along the back of the keys, beams.js LINE_FRAG: the one with the keys' heat, uHot; hidden in
+      // Side light and when the Line above the keys is off)
+      S.beamLine = S.beams.scene.children.find((m) => m.material && m.material.uniforms && m.material.uniforms.uHot) || null;
       // every note: the light leaves its head on the paper and its key at the same moment
       const heads = new Map();
       for (const h of S.paper.heads) { const hd = h.chord && h.chord.heads.find((q) => q.y === h.y); if (hd) heads.set(`${hd.pitch}@${h.t.toFixed(3)}`, h); }
@@ -342,7 +416,7 @@ export function createStage(canvas) {
       return;
     }
     if (S.view === 'keys') {
-      S.keysView = buildKeys(THEMES[S.theme], { canvasTex, dot, env }, S.piece, { style: S.glass, handLook: S.handLook, handPosture: S.handPosture, keyLayout: S.keyLayout, sleeves: S.sleeves });
+      S.keysView = buildKeys(THEMES[S.theme], { canvasTex, dot, env }, S.piece, { style: S.glass, handLook: S.handLook, handPosture: S.handPosture, keyLayout: S.keyLayout, sleeves: S.sleeves, light: S.light, lightSide: S.lightSide, keyLine: S.keyLine, noteLook: S.noteLook, pianoPos: S.pianoPos });
       [bloom.strength, bloom.radius, bloom.threshold] = S.keysView.bloom;
       renderer.toneMappingExposure = 1;
       renderPass.scene = S.scene = S.old = S.keysView.scene;
@@ -524,6 +598,10 @@ export function createStage(canvas) {
 
   function render(t, live = false) {
     if (!S.scene) build();
+    side.enabled = S.light === 'side' && (S.view === 'keys' || S.view === 'sheetkeys');   // (Side light: SIDE_FADE)
+    side.material.uniforms.uRight.value = S.lightSide === 'right' ? 1 : 0; side.material.uniforms.uGamma.value = S.view === 'keys' ? SIDE_FADE.gamma.keys : SIDE_FADE.gamma.comb;
+    side.material.uniforms.uDark.value = S.sideDark; side.material.uniforms.uFrom.value.set(...sideFrom(S.sideLen)); S.floatT = t;
+    side.material.uniforms.uApply.value = S.view === 'keys' ? 0 : 1;   // ("Keys + hands" fades in the scene: keys.js o.side)
     if (S.view === 'dancer') { S.dancer.render(camera, S.music, { effects: S.effects, motion: S.motion, style: S.dance }); composer.render(); return; }
     if (paperLook()) {
       renderer.getDrawingBufferSize(bufSize);
@@ -546,7 +624,10 @@ export function createStage(canvas) {
       return;
     }
     if (S.view === 'keys') {
-      S.keysView.render(t, camera, { effects: S.effects, motion: S.motion, live: live ? S.trail || [] : null, powder: atKeys(S.powder), flash: atKeys(S.flash) });
+      renderer.getDrawingBufferSize(bufSize);
+      const sideK = side.enabled ? { right: S.lightSide === 'right', gamma: SIDE_FADE.gamma.keys, dark: S.sideDark, from: sideFrom(S.sideLen), w: bufSize.x, h: bufSize.y } : null;
+      S.keysView.render(t, camera, { effects: S.effects, motion: S.motion, live: live ? S.trail || [] : null, powder: atKeys(S.powder), flash: atKeys(S.flash), side: sideK });
+      if (S.darkFloat !== 'none') { S.keysView.keyPoint(60, floatV).project(camera); S.floatAt = { lineY: floatV.y * 0.5 + 0.5, cam: camera, ky: 1 }; }   // (where the keys are, for what floats in the dark)
       composer.render();
       return;
     }
@@ -741,6 +822,26 @@ export function createStage(canvas) {
     setKeyLayout(v) { const k = v === 'even' ? 'even' : 'piano'; if (k !== (S.keyLayout || 'piano')) { S.keyLayout = k; if (S.view === 'keys' || S.view === 'sheetkeys') S.scene = null; } },
     // The hands' dark sleeves over the forearms, from just past the wrist (skin and porcelain; on by default; no rebuild).
     setSleeves(on) { S.sleeves = on !== false; if (S.keysView && S.keysView.setSleeves) S.keysView.setSleeves(S.sleeves); },
+    // The hand pictures' light: 'room' (the default, as before) or 'side' (one warm light from one side, no fill, the
+    // picture fading into black on the other: keys.js SIDE_LIGHT, SIDE_FADE); and the side it comes from, 'left' (the
+    // default) or 'right'. No rebuild.
+    setLight(v) { S.light = v === 'side' ? 'side' : 'room'; if (S.keysView && S.keysView.setLight) S.keysView.setLight(S.light, S.lightSide); },
+    setPianoPos(v) { S.pianoPos = v === 'lowest' ? 'lowest' : 'lower'; if (S.keysView && S.keysView.setPianoPos) S.keysView.setPianoPos(S.pianoPos); },
+    setLightSide(v) { S.lightSide = v === 'right' ? 'right' : 'left'; if (S.keysView && S.keysView.setLight) S.keysView.setLight(S.light, S.lightSide); },
+    // With Side light: the far side's darkness (0, no fade, up to 1, complete black, the default), the fade's length (0,
+    // short and steep, up to 1, long and soft; 0.5 by default: SIDE_LEN) and what floats in the dark (float.js: 'none',
+    // the default, 'mist', 'river' or 'flakes') with its amount (0 .. 1, 0.5 by default). No rebuild.
+    // The glowing line along the back of the keys in the hand pictures (Room light; never in Side light): on by default.
+    setKeyLine(on) { S.keyLine = on !== false; if (S.keysView && S.keysView.setKeyLine) S.keysView.setKeyLine(S.keyLine); },
+    // The falling notes of the hand pictures: 'bars' (the default, the bars of light) or 'jelly' (each note a glowing
+    // deep-sea jellyfish on the bar's path, with drifting plankton: keys.js JELLY). In "Sheet music + hands" only when its
+    // bars are shown (setCombBars). No rebuild.
+    setNoteLook(v) { S.noteLook = ['jelly', 'rise'].includes(v) ? v : 'bars'; if (S.keysView && S.keysView.setNoteLook) S.keysView.setNoteLook(S.noteLook); },
+    setSideDark(v) { const k = Number(v); S.sideDark = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 1; },
+    setSideLength(v) { const k = Number(v); S.sideLen = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : SIDE_LEN.def; },
+    setDarkFloat(v) { S.darkFloat = FLOAT_KINDS.includes(v) ? v : FLOAT_OLD[v] || 'none'; },   // (the old Silk ribbon and Glass drops: float.js FLOAT_OLD)
+    setFloatAmount(v) { const k = Number(v); S.floatAmount = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 0.5; },
+    floatCount: () => (S.darkFloat !== 'none' ? floatCount : 0),
     // The hand pictures' powder and flash at a struck key: 0 (none) to 1 (2.4 times their usual strength, which is at
     // 0.4); 0.55 by default (AT_KEYS). With the flash at 0 a played key still glows softly in its hand's colour while it
     // is held. No rebuild.

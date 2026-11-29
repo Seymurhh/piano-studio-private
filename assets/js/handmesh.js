@@ -30,24 +30,41 @@ async function load() {
 }
 export const MODEL = await load();
 
-// Slimmer hands, as a pianist's in the reference video: the MakeHuman hand is broad and thick for its length (proximal
-// finger bones 19 mm across, the palm up to 43 mm thick). Once, at load, before anything below is worked out from the
-// mesh (the pads, the capsules, the normals), each vertex moves toward the centre line of the bones it is bound to, by
-// each bone's share of its weight, perpendicular to the bone only: the girth shrinks, while every length, joint, bone
-// and skin weight stays as it was. Factors (new girth over old): the fingers' proximal, middle and distal bones (the
-// little finger's proximal one a little less thinned), the thumb's metacarpal (thenar) and its own two bones (left as
-// they are: thinner, the thumbs grazed the keys beside theirs), the palm's thickness (back to front, about each
-// metacarpal's base), its two outer edges (index and little finger sides) pulled in, and the carpus at the wrist.
-// Measured at rest (fingers 2-4, with PROPORTIONS below): proximal 0.66-0.69 key widths (MakeHuman's 0.81), middle
-// 0.58-0.62 (0.68-0.73), distal 0.54-0.56 (0.61-0.63), as the reference photos' 0.60-0.72 and 0.56; the palm 12 %
-// thinner (and narrower still by PROPORTIONS).
-export const SLIM = { prox: 0.80, mid: 0.85, dist: 0.89, little1: 0.82, thenar: 0.95, thumb2: 1, thumb3: 1, palmT: 0.88, palmOut: 0.88, wrist: 0.93 };
+// The fingers' girth, set to measured hands (tools/out/hands-design/research-hands-2026-11-28.md, section 2.5: Rogers et
+// al. 2008 with Greiner 1992's finger ratios, scaled to a man's hand 195 mm long and 86 mm broad). Once, at load, before
+// anything below is worked out from the mesh (the pads, the capsules, the normals), each vertex moves to or from the
+// centre line of the bones it is bound to, by each bone's share of its weight, perpendicular to the bone only: across the
+// finger (w) and from its back to its palm side (d) by factors of their own, so every length, joint, bone and skin weight
+// stays as it was. GIRTH: per finger 2-5, per bone (proximal, middle, distal), [w, d], new girth over MakeHuman's. The
+// targets, in mm, across x back to front: PIP joint 19.7, 19.9, 18.6, 16.2 wide (index to little finger), 0.92 of that
+// deep; DIP 0.88 of the PIP's width and 0.82 of its own deep; the proximal segment a little wider than the PIP, the
+// middle one a little narrower than the joints round it (the knuckles just show), and the pad 0.88 of the DIP's width
+// (narrowing 16 % from its joint to the tip: fuller pads went into the black keys beside a finger's key) and flatter
+// (0.78 as deep as wide). Measured at rest (tools/out/hands-design/detail/detail.md): PIP within 0.3 mm, DIP 0.4-0.5
+// mm under. (Before, an earlier round had slimmed them to a reference pianist's: index PIP 15.2 mm, 0.77 of the measured
+// hand's.) 29 Nov 2026: the user found them too thick, so every finger is now 0.88 of that measured girth (index PIP
+// about 17.3 mm, between the two) and the thumb's two bones 0.9 of theirs. The thumb's
+// metacarpal (thenar) and its own two bones, the palm's thickness (back to front, about each metacarpal's base), its
+// two outer edges (index and little finger sides) pulled in, and the carpus at the wrist: single factors.
+export const SLIM = {
+  GIRTH: [   // [w, d] per bone; the last bone's third number: how much narrower it gets from its joint to its tip
+    [[0.978, 0.941], [0.947, 0.820], [0.978, 0.847, 0.16]],   // index
+    [[0.974, 0.860], [0.954, 0.872], [0.994, 0.914, 0.16]],    // middle
+    [[0.956, 0.883], [0.950, 0.884], [0.959, 0.837, 0.16]],    // ring
+    [[0.998, 0.943], [1.011, 0.892], [0.986, 0.854, 0.16]],   // little
+  ],
+  thenar: 0.95, thumb2: 0.97, thumb3: 0.92, palmT: 0.88, palmOut: 0.88, wrist: 0.93,
+};
 if (MODEL && SLIM) {
   const bones = MODEL.info.bones, bi = Object.fromEntries(bones.map((b, i) => [b.name, i]));
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   // per bone: head, unit axis, length, the centre line's offset from the axis, palm bone (metacarpal 1-4) or not, factor
-  const B = bones.map((b) => { const d = sub(b.tail, b.head), L = Math.hypot(...d); return { h: b.head, a: d.map((x) => x / L), L, o: [0, 0, 0], meta: 0, s: 1 }; });
-  for (let f = 2; f <= 5; f++) { B[bi[`finger${f}-1`]].s = f === 5 ? SLIM.little1 : SLIM.prox; B[bi[`finger${f}-2`]].s = SLIM.mid; B[bi[`finger${f}-3`]].s = SLIM.dist; }
+  // (s: all round; sw, sd: across and back to front, with lat the across direction, square to the bone and the world's up)
+  const B = bones.map((b) => { const d = sub(b.tail, b.head), L = Math.hypot(...d); return { h: b.head, a: d.map((x) => x / L), L, o: [0, 0, 0], meta: 0, s: 1, sw: 0, sd: 0, tp: 0, lat: null }; });
+  for (let f = 2; f <= 5; f++) for (let k = 1; k <= 3; k++) {
+    const b = B[bi[`finger${f}-${k}`]], [w, d, tp = 0] = SLIM.GIRTH[f - 2][k - 1], l = [-b.a[2], 0, b.a[0]], ll = Math.hypot(...l);
+    Object.assign(b, { s: 0, sw: w, sd: d, tp, lat: l.map((x) => x / ll) });
+  }
   B[bi['finger1-1']].s = SLIM.thenar; B[bi['finger1-2']].s = SLIM.thumb2; B[bi['finger1-3']].s = SLIM.thumb3;
   for (let m = 1; m <= 4; m++) B[bi[`metacarpal${m}`]].meta = m;
   B[bi.wrist].s = SLIM.wrist;
@@ -55,7 +72,7 @@ if (MODEL && SLIM) {
     // each bone's centre line: the mean offset from its axis of the skin bound mostly to it, round its middle (a finger's
     // skin does not sit evenly round its bone)
     if (centres) B.forEach((b, j) => {
-      if (b.meta || b.s === 1) return;
+      if (b.meta || (b.s === 1 && !b.lat)) return;
       const c = [0, 0, 0]; let k = 0;
       for (let v = 0; v < n; v++) {
         let w = -1, d = 0; for (let q = 0; q < 4; q++) if (sw[v * 4 + q] > w) { w = sw[v * 4 + q]; d = si[v * 4 + q]; }
@@ -79,8 +96,14 @@ if (MODEL && SLIM) {
           if ((b.meta === 1 && rx < 0) || (b.meta === 4 && rx > 0)) dp[0] -= w * (1 - SLIM.palmOut) * rx;
           continue;
         }
+        const rp = [0, 1, 2].map((i) => r[i] - b.a[i] * al - b.o[i]);   // (from the centre line, square to the bone)
+        if (b.lat) {   // a finger bone: across and back to front, each by its own factor
+          const x = dot(rp, b.lat), k = 1 - b.tp * Math.min(1, Math.max(0, al / b.L));   // (k: narrower toward the tip)
+          for (let i = 0; i < 3; i++) dp[i] += w * ((b.sw * k - 1) * x * b.lat[i] + (b.sd * k - 1) * (rp[i] - x * b.lat[i]));
+          continue;
+        }
         if (b.s === 1) continue;
-        for (let i = 0; i < 3; i++) dp[i] -= w * (1 - b.s) * (r[i] - b.a[i] * al - b.o[i]);
+        for (let i = 0; i < 3; i++) dp[i] -= w * (1 - b.s) * rp[i];
       }
       for (let i = 0; i < 3; i++) out[v * 3 + i] = p[i] + dp[i];
     }
@@ -106,7 +129,15 @@ if (MODEL && SLIM) {
 // knuckle, the palm 4.53 -> 4.25 long (wrist joint to that knuckle) and 3.55 -> 3.27 across the knuckles, the thumb
 // 4.02 -> 4.31. The shader's patterns (veins, tendons, nails, folds, the sleeve) stay in the old frame (rest0, below),
 // so they keep their places on the skin.
-export const PROPORTIONS = { palm: { x: 0.92, z: 0.94 }, len: [[1.05, 1.1, 1.06], [1.22, 1.08, 1.02], [1.22, 1.08, 1.02], [1.22, 1.08, 1.02], [1.3, 1.12, 1.05]] };
+// (proportions round, 29 Nov: the user found the middle finger a little long. Measured on the rig, straight fingers, in mm
+// (prox / mid / dist to the tip joint): it was index 33.9/27.0/26.1 = 86.9, middle 42.9/29.8/27.8 = 100.4, ring
+// 37.9/28.2/27.5 = 93.7, little 30.9/17.5/21.2 = 69.6, so the middle's tip stood 19 mm past the index's (real hands
+// about 10-12), 8 past the ring's (6-7), the little finger's 37 behind (28-32), and the index's first bone only 0.79 of
+// the middle's (real about 0.89). Now index 38.4/26.5/26.6 = 91.4, middle 42.9/27.6/26.7 = 97.1, ring 38.8/26.4/27.0 =
+// 92.2, little 31.6/19.6/21.8 = 72.9: tips behind the middle's 11.5 (index), 6.5 (ring) and 30.0 mm (little), lengths
+// 0.94 / 0.95 / 0.75 of the middle's, the index's first bone 0.90 of the middle's. The thumb as it was. hands.js keeps
+// each finger's reach at a strike (its RHO tables) for the new lengths.)
+export const PROPORTIONS = { palm: { x: 0.92, z: 0.94 }, len: [[1.05, 1.1, 1.06], [1.38, 1.06, 1.04], [1.22, 1, 0.98], [1.25, 1.01, 1], [1.33, 1.25, 1.08]] };
 if (MODEL) {
   MODEL.rest0 = MODEL.pos.slice();                                          // the old (rest) frame, for the shader's patterns
   if (MODEL.hair) MODEL.hair.rest0z = Float32Array.from({ length: MODEL.hair.pos.length / 3 }, (_, i) => MODEL.hair.pos[i * 3 + 2]);
@@ -192,6 +223,47 @@ export const PAD_TABLE = MODEL ? (() => {
     }
     return { betas, below, ahead };
   });
+})() : null;
+
+// The skin round fingers 2-5 for hands.js's fit between the black keys (its FSKIN, which was measured by hand on the
+// slimmer fingers before SLIM.GIRTH): per finger (null for the thumb), rows [s, across, below] through its middle bone
+// (mid: s 0.25, 0.55, 0.85 of its length) and its last bone (tip: s 0.05 to 0.92, then the last section that still
+// cuts the skin, then a small cap at 1.1), across the skin's widest half-width and below its depth under the bone's
+// axis (units), from sections of the mesh as built (the skin bound mostly to the finger's own bones). null without
+// the model.
+export const FINGER_SKIN = MODEL ? (() => {
+  const { info, pos, si, sw, tri } = MODEL, nv = info.verts, bones = info.bones, bi = Object.fromEntries(bones.map((b, i) => [b.name, i]));
+  const dom = new Int16Array(nv);
+  for (let v = 0; v < nv; v++) { let w = -1, b = 0; for (let j = 0; j < 4; j++) if (sw[v * 4 + j] > w) { w = sw[v * 4 + j]; b = si[v * 4 + j]; } dom[v] = b; }
+  const section = (B, s, own) => {
+    const a = B.tail.map((x, i) => x - B.head[i]), L = Math.hypot(...a); for (let i = 0; i < 3; i++) a[i] /= L;
+    const c = B.head.map((x, i) => x + s * L * a[i]), up = [-a[1] * a[0], 1 - a[1] * a[1], -a[1] * a[2]], ul = Math.hypot(...up);
+    for (let i = 0; i < 3; i++) up[i] /= ul;
+    const lat = [a[1] * up[2] - a[2] * up[1], a[2] * up[0] - a[0] * up[2], a[0] * up[1] - a[1] * up[0]];
+    let across = -1, below = -1e9;
+    for (let t = 0; t < tri.length; t += 3) {
+      if (!own.has(dom[tri[t]]) || !own.has(dom[tri[t + 1]]) || !own.has(dom[tri[t + 2]])) continue;
+      const d = [0, 1, 2].map((k) => { const v = tri[t + k] * 3; return (pos[v] - c[0]) * a[0] + (pos[v + 1] - c[1]) * a[1] + (pos[v + 2] - c[2]) * a[2]; });
+      for (let e = 0; e < 3; e++) {
+        const i = e, j = (e + 1) % 3; if ((d[i] > 0) === (d[j] > 0)) continue;
+        const u = d[i] / (d[i] - d[j]), vi = tri[t + i] * 3, vj = tri[t + j] * 3, r = [0, 1, 2].map((k) => pos[vi + k] + u * (pos[vj + k] - pos[vi + k]) - c[k]);
+        if (Math.hypot(...r) > 0.7) continue;
+        across = Math.max(across, Math.abs(r[0] * lat[0] + r[1] * lat[1] + r[2] * lat[2])); below = Math.max(below, -(r[0] * up[0] + r[1] * up[1] + r[2] * up[2]));
+      }
+    }
+    return across < 0 ? null : [s, +across.toFixed(3), +below.toFixed(3)];
+  };
+  return [null, ...[2, 3, 4, 5].map((f) => {
+    const own = new Set([1, 2, 3].map((k) => bi[`finger${f}-${k}`])), B2 = bones[bi[`finger${f}-2`]], B3 = bones[bi[`finger${f}-3`]];
+    // (towards the end, where the skin rounds off quickly, each row the widest of the sections 0.04 either side of it:
+    // as hands.js's own table has them)
+    const wide = (s) => { const r = [s - 0.04, s, s + 0.04].map((x) => section(B3, x, own)).filter(Boolean); return r.length ? [s, Math.max(...r.map((q) => q[1])), Math.max(...r.map((q) => q[2]))] : null; };
+    const tip = [0.05, 0.25, 0.45, 0.65, 0.8].map((s) => section(B3, s, own)).concat([wide(0.92)]).filter(Boolean);
+    let end = null; for (let s = 0.94; s <= 1.08; s += 0.02) { const r = section(B3, +s.toFixed(2), own); if (!r) break; end = r; }
+    if (end) tip.push(wide(end[0]));
+    tip.push([1.1, 0.08, 0.03]);
+    return { mid: [0.25, 0.55, 0.85].map((s) => section(B2, s, own)), tip };
+  })];
 })() : null;
 
 // The table above assumes the lowest skin lies in the last bone's upright plane. That holds for fingers 2-5, but the thumb
@@ -286,15 +358,82 @@ const REST = (() => {
     joints.push({ b, parent, f, s, P: new THREE.Vector4(h.x, h.y, h.z, s === 1 ? 1 : 0), D: new THREE.Vector4(d.x, d.y, d.z, f - 1), U: upOf(f, d) });
   }
   const restVec = bones.map((b) => V(b.tail).sub(V(b.head)));
-  // capsules round each finger bone and metacarpal (radii in key widths, from the measured finger widths; fingers 2-5
-  // as thin as SLIM made them)
+  // capsules round each finger bone and metacarpal (radii in key widths, from MakeHuman's finger widths; fingers 2-5
+  // as SLIM's GIRTH made them, by the mean of the two factors)
   const CAP_R = [[0.40, 0.37, 0.33], [0.36, 0.31, 0.28], [0.37, 0.32, 0.29], [0.35, 0.30, 0.27], [0.31, 0.27, 0.24]]
-    .map((r, f) => (!SLIM || f === 0 ? r : [r[0] * (f === 4 ? SLIM.little1 : SLIM.prox), r[1] * SLIM.mid, r[2] * SLIM.dist]));
+    .map((r, f) => (!SLIM || f === 0 ? r : r.map((x, k) => x * Math.sqrt(SLIM.GIRTH[f - 1][k][0] * SLIM.GIRTH[f - 1][k][1]))));
   const caps = [];
   for (let f = 1; f <= 5; f++) for (let s = 1; s <= 3; s++) caps.push([bi[`finger${f}-${s}`], CAP_R[f - 1][s - 1]]);
   for (let m = 1; m <= 4; m++) caps.push([bi[`metacarpal${m}`], 0.42]);
   return { nH, nD, nU, nP, joints, restVec, caps };
 })();
+
+// ---- small shades on the skin: how open each point of the skin is to the light round it, worked out once from the
+// mesh as built (after SLIM and PROPORTIONS), so the creases of the finger joints, the webs between the fingers, the
+// folds round the knuckles and the nails, the hollow of the palm and the crotch of the thumb lie in a little shade.
+// Each vertex is a small disc (a third of the area of its triangles, facing along its normal); a vertex sees the discs
+// within R (key widths: 0.32 is 7.5 mm) that lie above its own tangent plane, each blocking its solid angle (cosine
+// weighted, fading to nothing at R, so only the near, small folds count, not the other hand or the far side of the palm).
+// The open share is exp(-k * blocked), smoothed `smooth` times over each vertex's neighbours (soft, never speckled), and
+// kept to at least `floor`. Flat and rounded skin stays at 1. The skin shader darkens by it, as much as HAND_FX.uCavity
+// says (0: not at all, the look before these shades, as in Room light): the light bounced round the room and between the
+// fingers and the key light itself (its diffuse in full, its highlights mostly: in Side light nearly all the light is
+// direct, and an occlusion term on the fill alone would vanish). With uCavity the fingers close beside each other also
+// darken each other more (the capsules' near term, capsAO), and the folds over the joints and round the nails deepen
+// (skinFold, skinNailAO); the rest pose's own folds are shallow, so the baked term mostly shades the webs, the nail
+// folds and the roots of the fingers.
+// room: the strength they keep in Room light too (keys.js sets uCavity to 0 there, 1 in Side light; the shader takes the
+// larger of the two, uCavityMin), for the small shades the hands lacked in close-ups.
+export const CAVITY = { R: 0.32, k: 6, smooth: 2, floor: 0.5, room: 0.6 };
+let cavityBaked = null;
+function bakeCavity() {
+  if (cavityBaked || !MODEL) return cavityBaked;
+  const { pos, tri, info } = MODEL, n = info.verts, nt = tri.length / 3, { R, k, smooth, floor } = CAVITY, R2 = R * R;
+  const N = new Float32Array(n * 3), A = new Float32Array(n);
+  for (let f = 0; f < nt; f++) {   // area-weighted normals (as three.js's) and each vertex's share of the area
+    const a = tri[f * 3] * 3, b = tri[f * 3 + 1] * 3, c = tri[f * 3 + 2] * 3;
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, ar = Math.hypot(nx, ny, nz) / 6;
+    for (const v of [a, b, c]) { N[v] += nx; N[v + 1] += ny; N[v + 2] += nz; A[v / 3] += ar; }
+  }
+  for (let v = 0; v < n; v++) { const l = Math.hypot(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]) || 1; N[v * 3] /= l; N[v * 3 + 1] /= l; N[v * 3 + 2] /= l; }
+  // a grid of cells R wide, the vertices sorted by cell
+  const lo = [Infinity, Infinity, Infinity];
+  for (let v = 0; v < n; v++) for (let i = 0; i < 3; i++) lo[i] = Math.min(lo[i], pos[v * 3 + i]);
+  const cellOf = (v, i) => Math.floor((pos[v * 3 + i] - lo[i]) / R);
+  const G = [0, 0, 0];
+  for (let v = 0; v < n; v++) for (let i = 0; i < 3; i++) G[i] = Math.max(G[i], cellOf(v, i) + 1);
+  const cid = new Int32Array(n), start = new Int32Array(G[0] * G[1] * G[2] + 1), order = new Int32Array(n);
+  for (let v = 0; v < n; v++) { cid[v] = cellOf(v, 0) + G[0] * (cellOf(v, 1) + G[1] * cellOf(v, 2)); start[cid[v] + 1]++; }
+  for (let c = 0; c < start.length - 1; c++) start[c + 1] += start[c];
+  const fill = start.slice();
+  for (let v = 0; v < n; v++) order[fill[cid[v]]++] = v;
+  const open = new Float32Array(n);
+  for (let v = 0; v < n; v++) {
+    const px = pos[v * 3], py = pos[v * 3 + 1], pz = pos[v * 3 + 2], nx = N[v * 3], ny = N[v * 3 + 1], nz = N[v * 3 + 2];
+    const cx = cellOf(v, 0), cy = cellOf(v, 1), cz = cellOf(v, 2);
+    let occ = 0;
+    for (let z = Math.max(0, cz - 1); z <= Math.min(G[2] - 1, cz + 1); z++) for (let y = Math.max(0, cy - 1); y <= Math.min(G[1] - 1, cy + 1); y++) {
+      const row = G[0] * (y + G[1] * z);
+      for (let c = row + Math.max(0, cx - 1); c <= row + Math.min(G[0] - 1, cx + 1); c++) for (let s = start[c]; s < start[c + 1]; s++) {
+        const j = order[s] * 3, dx = pos[j] - px, dy = pos[j + 1] - py, dz = pos[j + 2] - pz, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > R2 || d2 < 1e-12) continue;
+        const up = nx * dx + ny * dy + nz * dz; if (up <= 0) continue;           // (below the tangent plane: no shade)
+        const d = Math.sqrt(d2), aj = A[j / 3], ce = Math.abs(N[j] * dx + N[j + 1] * dy + N[j + 2] * dz) / d, fo = 1 - d2 / R2;
+        occ += (aj * ce / (d2 + aj / Math.PI)) * (up / d) * fo * fo / Math.PI;
+      }
+    }
+    open[v] = Math.max(floor, Math.exp(-k * occ));
+  }
+  // smoothed over the mesh (each vertex with the mean of its neighbours along the triangles' edges)
+  let cur = open;
+  for (let it = 0; it < smooth; it++) {
+    const sum = new Float32Array(n), cnt = new Float32Array(n);
+    for (let f = 0; f < nt; f++) for (let e = 0; e < 3; e++) { const a = tri[f * 3 + e], b = tri[f * 3 + (e + 1) % 3]; sum[a] += cur[b]; cnt[a]++; sum[b] += cur[a]; cnt[b]++; }
+    cur = Float32Array.from(cur, (x, v) => (cnt[v] ? 0.5 * x + 0.5 * sum[v] / cnt[v] : x));
+  }
+  return (cavityBaked = cur);
+}
 
 // ---- what the hands share with the scene around them (keys.js fills these in): the hands' own shadow map, the
 // capsules for contact shading, and the hands-only lights (a rim from behind, the light bounced up from the keys)
@@ -318,6 +457,17 @@ export const HAND_FX = {
     // light falls to x of itself (from z = y back to 0), so the line where the notes meet the keys lies in soft shade
     // and a struck key's flash shows against it.
     uPool: { value: new THREE.Vector4(0, 0, 0, 0) }, uPoolK: { value: new THREE.Vector4(8, 1, 1, 0) }, uPoolZ: { value: new THREE.Vector2(1, 4) },
+    // the small shades of the skin's own folds (CAVITY): 0 none (as before them), 1 in full (keys.js, by the light)
+    uCavity: { value: 0 }, uCavityMin: { value: CAVITY.room },
+    // Side light's fade into the dark (stage.js SIDE_FADE), applied here to the lamp's light only (the key light, the
+    // room's fill and reflections, the hands' rim and bounce), so what gives light of its own (a struck key's glow, the
+    // light its burst throws round it, the notes) still shines out of the dark side (keys.js sets these each frame):
+    // uSideF x on (1) or off, y the light from the right (1) or left, z the gamma, w the darkness (0 .. 1); uSideG x, y
+    // the fade's from[] (shares of the picture's width from the lit edge), z, w the picture's size in pixels
+    uSideF: { value: new THREE.Vector4(0, 0, 1, 1) }, uSideG: { value: new THREE.Vector4(0.1, 0.95, 1, 1) },
+    // the light of a struck key's burst on the fingertip that struck it (keys.js fills each material's uTipB): its
+    // strength (uTipK), and the share of the keys' point lights (their flashes) the skin takes (uFlashSkin)
+    uTipK: { value: 0 }, uFlashSkin: { value: 0.45 },
   },
   // the sleeves on or off (keys.js; no rebuild)
   setSleeves(on) { HAND_FX.uniforms.uSleeve.value.y = on ? 1 : 0; },
@@ -341,6 +491,15 @@ export const HAND_FX = {
   },
 };
 
+// Side light's fade at this pixel (uSideF, uSideG): 1 on the lit side, down to 0 on the far one (as stage.js SIDE_FADE)
+export const HAND_SIDE_GLSL = `
+uniform vec4 uSideF, uSideG;
+float hsSide() {
+  if (uSideF.x < 0.5) return 1.0;
+  float u = gl_FragCoord.x / max(uSideG.z, 1.0); if (uSideF.y > 0.5) u = 1.0 - u;
+  float e = 1.0 - uSideF.w * smoothstep(uSideG.x, uSideG.y, u);
+  return pow(max(e, 0.0), uSideF.z);
+}`;
 // GLSL shared by the skin and the keys: the hands' own shadow, with a penumbra that is sharp where a finger touches and
 // widens with distance (worked out from the comparison sampler: the share of the disk blocked at several depths gives
 // the mean distance to what blocks the light); on skin, red light spreads further under the surface than green and blue,
@@ -425,16 +584,16 @@ export function handReceiver(m) {
   const prevKey = m.hasOwnProperty('customProgramCacheKey') ? m.customProgramCacheKey : prev ? () => prev.toString() : null;
   m.onBeforeCompile = (sh, renderer) => {
     if (prev) prev.call(m, sh, renderer);
-    for (const k of ['uHandW', 'uHandDepth', 'uKeyTheta', 'uCapA', 'uCapB', 'uCapS', 'uPool', 'uPoolK', 'uPoolZ']) sh.uniforms[k] = HAND_FX.uniforms[k];
+    for (const k of ['uHandW', 'uHandDepth', 'uKeyTheta', 'uCapA', 'uCapB', 'uCapS', 'uPool', 'uPoolK', 'uPoolZ', 'uSideF', 'uSideG']) sh.uniforms[k] = HAND_FX.uniforms[k];
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vKW;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvKW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = patchShadowLoop(sh.fragmentShader, 'false')
-      .replace('#include <common>', '#include <common>\nvarying vec3 vKW;' + HAND_POOL_GLSL + '\n#define HS_TINT vec3( hsPool( vKW ) )\n#define HS_NDL 1.0' + HAND_CAPS_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vKW;' + HAND_POOL_GLSL + HAND_SIDE_GLSL + '\n#define HS_TINT vec3( hsPool( vKW ) )\n#define HS_NDL 1.0' + HAND_CAPS_GLSL)
       .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>' + HAND_SHADOW_GLSL)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec2 ao = capsAO(vKW, inverseTransformDirection(normal, viewMatrix), false);
-          float room = ao.x * mix(1.0, hsPoolShape(vKW), uPoolK.w);   // (the room's light falls off with the pool too)
+          float room = ao.x * mix(1.0, hsPoolShape(vKW), uPoolK.w) * hsSide();   // (the room's light falls off with the pool too, and into Side light's dark)
           reflectedLight.indirectDiffuse *= room; reflectedLight.indirectSpecular *= room;
           #ifdef USE_CLEARCOAT
             clearcoatSpecularIndirect *= room;
@@ -442,7 +601,7 @@ export function handReceiver(m) {
           // right under a touching fingertip the soft key light is partly blocked too (the contact spot)
           reflectedLight.directDiffuse *= mix(1.0, ao.y, 0.35); reflectedLight.directSpecular *= mix(1.0, ao.y, 0.35); }`);
   };
-  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) + '|' : '') + 'hand-receiver2';
+  m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) + '|' : '') + 'hand-receiver3';
   return m;
 }
 // the key light's line in three.js's directional-light loop, followed by the hands' own shadow for light 0
@@ -454,11 +613,12 @@ function patchShadowLoop(src, skin) {
   // (light 1 itself adds no light: skip it)
   const open = '\t\tdirectionalLight = directionalLights[ i ];', re = '\t\t#endif\n\t\tRE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
   if (!chunk.includes(open) || !chunk.includes(line + '\n' + re)) throw new Error('hand shadow: three.js changed the directional-light loop');
+  // (and the key light, light 0, fades into Side light's dark: hsSide, HAND_SIDE_GLSL)
   return src.replace('#include <lights_fragment_begin>', chunk.replace(open, '\t\t#if !defined( HAND_SUN ) || ( UNROLLED_LOOP_INDEX != 1 )\n' + open).replace(line + '\n' + re, `${line}
 		#if defined( HAND_SUN )
 		if ( UNROLLED_LOOP_INDEX == 0 && receiveShadow ) directLight.color *= handShadow( directionalShadowMap[ 1 ], vDirectionalShadowCoord[ 1 ], ${skin}, HS_NDL ) * HS_TINT;
 		#endif
-${re}
+${re.replace('\t\tRE_Direct(', '\t\tif ( UNROLLED_LOOP_INDEX == 0 ) directLight.color *= hsSide();\n\t\tRE_Direct(')}
 		#endif`));
 }
 
@@ -555,7 +715,7 @@ uniform vec4 uJointP[14]; uniform vec4 uJointD[14]; uniform vec3 uJointU[14]; un
 vec3 skinNGeo = vec3(0.0, 0.0, 1.0), skinNCC = vec3(0.0, 0.0, 1.0);
 float skinHgt = 0.0, skinHgtCC = 0.0, skinPlate = 0.0, skinFree = 0.0, skinCut = 0.0, skinNailAO = 1.0, skinTip = 0.0, skinPeri = 0.0;
 float skinVein = 0.0, skinFold = 0.0, skinTaut = 0.0, skinDist = 0.0, skinOily = 0.0, skinRadMM = 25.0, skinPress = 0.0, skinAO = 1.0, skinHypo = 0.0, skinRim = 0.0;
-float skinSlv = 0.0, skinKnit = 1.0;   // the sleeve (0 bare skin, 1 knit) and the knit's own light and dark
+float skinSlv = 0.0, skinKnit = 1.0, skinGroove = 0.0, skinKnuck = 0.0;   // the sleeve (0 bare skin, 1 knit) and the knit's own light and dark
 vec3 skinNailCol = vec3(0.0);
 // the sleeve over the forearm from the cuff on (uSleeve, see HAND_FX): its share, and the knit's relief (mm) and shade.
 // The knit's wales run along the arm; the cuff's ribs run round it (46 of them), over its first 0.7 key widths.
@@ -595,17 +755,19 @@ vec3 nailColor(NailGeo g, float cphi, float sd, float tip, float aC, float aE, f
   return col;
 }
 // the nearest finger joint (in rest space): its coordinate along the finger, the back and palm sides, how far it bends
-struct JointC { float t; float dors; float pal; float w; float flex; float knuckle; };
+struct JointC { float t; float dors; float pal; float w; float flex; float knuckle; float side; int j; };
 JointC jointAt(vec3 p) {
-  JointC J = JointC(9.0, 0.0, 0.0, 0.0, 0.0, 0.0); float best = 1e9;
+  JointC J = JointC(9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0); float best = 1e9, best2 = 1e9;
   for (int j = 0; j < 14; j++) {
     vec3 q = p - uJointP[j].xyz, d = uJointD[j].xyz; float tt = dot(q, d);
     vec3 rad = q - tt * d; float rn = max(length(rad), 1e-4);
     float dist = abs(tt) + 0.5 * max(0.0, rn - 0.5);
-    if (dist < best) { best = dist; float cu = dot(rad, uJointU[j]) / rn;
-      J = JointC(tt, clamp((cu - 0.1) / 0.5, 0.0, 1.0), clamp((-cu - 0.2) / 0.5, 0.0, 1.0), 0.0, uFlex[j], uJointP[j].w); }
+    if (dist < best) { best2 = best; best = dist; float cu = dot(rad, uJointU[j]) / rn;
+      J = JointC(tt, clamp((cu - 0.1) / 0.5, 0.0, 1.0), clamp((-cu - 0.2) / 0.5, 0.0, 1.0), 0.0, uFlex[j], uJointP[j].w, dot(rad, cross(d, uJointU[j])), j); }
+    else best2 = min(best2, dist);
   }
-  J.w = exp(-pow(J.t / mix(0.24, 0.32, J.knuckle), 2.0));
+  // (faded out where another joint is nearly as near: the folds of two knuckles met in a seam, a short dashed line)
+  J.w = exp(-pow(J.t / mix(0.24, 0.32, J.knuckle), 2.0)) * smoothstep(0.0, 0.06, best2 - best);
   return J;
 }
 // everything about the pixel's skin, once: the nail (geometry, colour, mask), the joints, and the height of the relief
@@ -631,7 +793,7 @@ void skinPrep(bool skin) {
   if (skinPlate < 0.001) { skinFree = 0.0; skinCut = 0.0; }
   // occlusion in the grooves under the folds, and the line of the hyponychium just beyond the free edge (warm skin in
   // the shade of the free edge: a colour, not grey; at the tip only), each no finer than a pixel
-  skinNailAO = 1.0 - 0.3 * gLine(sd, 0.4, fw) * (1.0 - tip) - 0.12 * gLine(sd - 0.3, 0.22, fw) * tip;
+  skinNailAO = 1.0 - (0.3 + 0.15 * CAV) * gLine(sd, 0.4, fw) * (1.0 - tip) - 0.12 * gLine(sd - 0.3, 0.22, fw) * tip;   // (deeper with the small shades: CAV)
   skinHypo = gLine(sd - 0.3, 0.22, fw) * tip * smoothstep(0.8, 0.4, vn);
   skinRim = skinPlate * smoothstep(0.45, 0.95, vn);                                            // the plate's sides, in the folds' shade
   // ---- the height (mm, turned into key widths at the end); hF: the fine relief, which the clear top sees only in part
@@ -652,41 +814,70 @@ void skinPrep(bool skin) {
     float deep = mix(0.25, 1.0, across * across) * smoothstep(0.15, 0.75, vn3(p * 9.0 + 3.0));
     hF -= (1.0 - smoothstep(0.0, we, ce)) * (0.14 / we) * 0.014 * lf * deep;
     hF += (vn3(p * 60.0) - 0.5) * 0.01 * lod(60.0);
+    hF += (vn3(p * 14.0 + 5.0) - 0.5) * 0.05 * lod(14.0);                                       // a soft grain about 2 mm across, still seen when the finer one has faded
   }
-  // folds over the back of each joint: bunched when the finger is straight, stretched out when it curls (as in playing)
+  // folds over the back of each joint: bunched when the finger is straight, stretched out when it curls (as in playing).
+  // A few uneven arcs round the joint (convex toward the tip), each fading in and out along its length, the middle ones
+  // deepest; over the knuckles (MCP) fewer and fainter, as loose skin there wrinkles only a little.
   float folds = 0.0;
-  float sp = mix(1.15, 1.7, J.knuckle);
-  if (J.w > 0.003) for (int k = -2; k <= 2; k++) { float c0 = float(k) * sp + 0.35 * (vn3(vec3(float(k) * 3.1, p.xz * 5.0)) - 0.5);
-    folds += exp(-pow((tm - c0) / 0.22, 2.0)) * (1.0 - 0.17 * float(k * k)); }
+  float sp = mix(1.25, 1.9, J.knuckle), sideMM = J.side * 23.5;
+  float ta = tm - 0.035 * sideMM * sideMM;                                                       // (arcs, not straight lines)
+  if (J.w > 0.003) for (int k = -2; k <= 2; k++) { float c0 = float(k) * sp + 0.4 * (vn3(vec3(float(k) * 3.1, p.xz * 5.0)) - 0.5);
+    float brk = smoothstep(0.25, 0.65, vn3(vec3(float(k) * 7.3 + float(J.j) * 1.7, sideMM * 0.3, p.y * 3.0)));   // (broken, not ruled)
+    folds += exp(-pow((ta - c0) / 0.3, 2.0)) * (1.0 - 0.2 * float(k * k)) * (0.35 + 0.65 * brk); }
   float fl = 1.0 - smoothstep(0.25, 0.8, ftm / sp);
   float dorsW = J.dors * J.w;
-  h -= folds * dorsW * 0.08 * mix(1.5, 0.55, stretch) * fl * (0.55 + 0.45 * vn3(p * 6.0));
-  h -= dorsW * 0.12 * mix(1.0, 0.25, stretch) * exp(-pow(tm / 1.8, 2.0));                     // a broad soft dip across the joint
-  skinFold = dorsW * mix(0.9, 0.3, stretch) * (0.4 + 0.6 * folds * fl);
+  h -= folds * dorsW * 0.16 * mix(1.5, 0.5, stretch) * fl * mix(1.0, 0.7, J.knuckle) * (0.55 + 0.45 * vn3(p * 6.0));
+  h -= dorsW * 0.18 * mix(1.0, 0.2, stretch) * exp(-pow(tm / 2.0, 2.0)) * (1.0 - J.knuckle);   // a broad soft dip across a straight joint
+  h += dorsW * 0.45 * stretch * exp(-pow(tm / 2.6, 2.0)) * (1.0 - J.knuckle);                  // ... a rounded knob over a bent one
+  skinFold = dorsW * mix(0.9, 0.3, stretch) * (0.4 + 0.6 * folds * fl) * mix(1.0, 0.6, J.knuckle);
   skinTaut = J.dors * exp(-pow(J.t / 0.42, 2.0)) * stretch;                                  // the skin drawn tight over a bent knuckle: smoother, shinier
   // the palm side: one or two deep creases that close up as the finger curls
   float palW = J.pal * J.w * (1.0 - J.knuckle * 0.5);
-  h -= palW * (exp(-pow(tm / 0.3, 2.0)) + 0.6 * exp(-pow((tm - 1.7) / 0.3, 2.0))) * 0.08 * mix(0.6, 1.4, stretch) * (1.0 - smoothstep(0.25, 0.8, ftm / 0.9));
+  h -= palW * (exp(-pow(tm / 0.35, 2.0)) + 0.6 * exp(-pow((tm - 1.7) / 0.35, 2.0))) * 0.11 * mix(0.6, 1.4, stretch) * (1.0 - smoothstep(0.25, 0.8, ftm / 0.9));
   skinFold = max(skinFold, palW * 0.6);
+  // the fingertip's pad: a slight soft dome
+  h += 0.35 * skinTip * (1.0 - skinPlate);
+  // ---- the bones under the back of the hand: the knuckles (the metacarpals' heads, standing out more as the fingers
+  // curl at them) and the shallow grooves between them, running back toward the wrist (shading only, and the small
+  // shades in the grooves: skinGroove)
+  float knuck = 0.0, groove = 0.0, backS = smoothstep(0.15, 0.55, vRestN.y);
+  if (backS > 0.0 && vRest.z > -1.2 && vRest.z < 3.0) {
+    for (int j = 2; j < 14; j += 3) {
+      vec3 q = vRest - uJointP[j].xyz, d = uJointD[j].xyz; float t = dot(q, d); vec3 rad = q - t * d;
+      float sd = dot(rad, cross(d, uJointU[j])), fk = smoothstep(0.1, 1.0, uFlex[j]);
+      knuck += exp(-pow((t + 0.16) / mix(0.32, 0.26, fk), 2.0) - pow(sd / 0.29, 2.0)) * (0.9 + 1.1 * fk);
+      if (j < 11) {   // the groove between this knuckle and the next, from the webs back over the hand
+        vec3 a = uJointP[j].xyz, b = uJointP[j + 3].xyz, m = 0.5 * (a + b), dm = normalize(uJointD[j].xyz + uJointD[j + 3].xyz);
+        vec3 qm = vRest - m; float tg = dot(qm, dm); vec3 ac = normalize((b - a) - dot(b - a, dm) * dm);
+        float fg = 0.5 * (fk + smoothstep(0.1, 1.0, uFlex[j + 3]));
+        groove += exp(-pow(dot(qm, ac) / 0.16, 2.0)) * smoothstep(0.05, -0.3, tg) * exp(-pow((tg + 0.8) / 0.85, 2.0)) * (0.7 + 0.6 * fg);
+      }
+    }
+    knuck *= backS; groove *= backS * (1.0 - skinSlv);
+  }
+  h += (skin ? 1.0 : 3.0) * (1.1 * knuck - 1.0 * groove);   // (porcelain, whose relief is cut to 0.15 below: the forms, not the wrinkles)
+  skinGroove = clamp(groove, 0.0, 1.0);
+  skinKnuck = clamp(knuck, 0.0, 1.5);
   // veins on the back of the hand and up the forearm: soft, raised (a Gaussian about 3 mm wide)
   float up = smoothstep(-0.1, 0.35, vRestN.y), upF = smoothstep(-0.6, -0.1, vRestN.y);
   float vmask = mix(up, upF, smoothstep(4.0, 5.0, vRest.z)) * smoothstep(0.3, 0.8, vRest.z), vein = 0.0;
   if (vmask > 0.001) {
-    vec2 pw = vRest.xz + 0.16 * vec2(vn3(p * 1.7) - 0.5, vn3(p * 1.7 + 9.0) - 0.5) + 0.05 * vec2(vn3(p * 5.0) - 0.5, 0.0);   // wandering, not ruled
+    vec2 pw = vRest.xz + 0.16 * vec2(vn3(p * 1.7) - 0.5, vn3(p * 1.7 + 9.0) - 0.5) + 0.02 * vec2(vn3(p * 5.0) - 0.5, 0.0);   // wandering, not ruled (gently: a quicker wobble drew them as pen lines)
     float dv = 9.0;
     for (int i = 0; i < ${VEINS.length / 4}; i++) { vec4 sg = uVeins[i]; vec2 a = sg.xy, b = sg.zw, q = pw - a, ab = b - a; float k = clamp(dot(q, ab) / dot(ab, ab), 0.0, 1.0); dv = min(dv, length(q - ab * k)); }
-    float vs = 0.058 * (0.75 + 0.5 * vn3(p * 2.3));
+    float vs = 0.08 * (0.75 + 0.5 * vn3(p * 2.3));
     vein = exp(-dv * dv / (2.0 * vs * vs)) * (0.45 + 0.55 * vn3(p * 1.3 + 4.0)) * vmask * mix(0.7, 1.0, smoothstep(1.0, 4.0, vRest.z));   // plainer towards the wrist
   }
   vein *= 1.0 - skinSlv;
   skinVein = vein;
-  float hV = vein * 0.9;   // (the raised veins and tendons: shading only, mostly; in the clear top their crests made glossy streaks)
+  float hV = vein * 0.85;   // (the raised veins and tendons: shading only, mostly; in the clear top their crests made glossy streaks)
   // the tendons fanning from the knuckles towards the wrist: each a soft ridge, the four added up, plainest on the back of
   // the hand and gone before the wrist (at about 3.4 the mesh has a slight seam across the back of the hand, which drew a
   // dark nick on each ridge there)
   float tnd = 0.0;
-  if (up > 0.0 && vRest.z > 0.5 && vRest.z < 3.3) for (int i = 0; i < 4; i++) { vec4 sg = uTendons[i]; vec2 a = sg.xy, b = sg.zw, q = vRest.xz - a, ab = b - a; float k = clamp(dot(q, ab) / dot(ab, ab), 0.0, 1.0), dt = length(q - ab * k); tnd += pow(max(0.0, 1.0 - dt * dt / 0.03), 2.0); }
-  hV += tnd * 0.75 * up * smoothstep(0.5, 1.1, vRest.z) * smoothstep(3.3, 2.5, vRest.z);
+  if (up > 0.0 && vRest.z > 0.3 && vRest.z < 3.3) for (int i = 0; i < 4; i++) { vec4 sg = uTendons[i]; vec2 a = sg.xy, b = sg.zw, q = vRest.xz - a, ab = b - a; float k = clamp(dot(q, ab) / dot(ab, ab), 0.0, 1.0), dt = length(q - ab * k); tnd += pow(max(0.0, 1.0 - dt * dt / 0.03), 2.0) * mix(1.25, 0.8, smoothstep(0.1, 1.0, uFlex[2 + 3 * i])); }
+  hV += tnd * 0.95 * up * smoothstep(0.3, 1.0, vRest.z) * smoothstep(3.3, 2.5, vRest.z);   // (each plainer as its finger lifts at the knuckle)
   // the nail: the plate dips into the folds over its last millimetre or so; the folds are a soft roll of skin that
   // overhangs the plate's edge (none past the free edge). The step between them is spread over at least two pixels a
   // side, so the bump never breaks into dashes along the edge.
@@ -715,9 +906,9 @@ function skinMaterial(look, skin, glow) {
     : porc
       ? new THREE.MeshPhysicalMaterial({ color: '#e9eef7', roughness: 0.36, clearcoat: 0.35, clearcoatRoughness: 0.3, sheen: 0.2 })   // a satin glaze (a near-mirror coat over the bumps looked wet); a cool white, which the warm key light of "Sheet music + hands" turns to a warm ivory (neither grey clay nor beige)
       : new THREE.MeshPhysicalMaterial({ color: skin, roughness: 0.56, sheen: 0.35, sheenRoughness: 0.7, sheenColor: new THREE.Color('#ffe6da'), clearcoat: 0.4, clearcoatRoughness: 0.4, specularIntensity: 0.4 });   // (the sheen: the soft velvet edge of skin seen in the photographs)
-  const hot = { value: Array.from({ length: 10 }, () => new THREE.Vector4(0, -99, 0, 0)) }, hotCol = { value: new THREE.Color(glow) };
+  const hot = { value: Array.from({ length: 10 }, () => new THREE.Vector4(0, -99, 0, 0)) }, hotCol = { value: new THREE.Color(glow) }, tipB = { value: new Float32Array(10) };
   const seed = { value: 0 }, flex = { value: new Float32Array(14) };
-  m.userData.hot = hot; m.userData.hotCol = hotCol;
+  m.userData.hot = hot; m.userData.hotCol = hotCol; m.userData.tipB = tipB;
   // each frame: which hand this is (the left hand's mesh has its triangles turned), and how far each joint bends
   const dp = new THREE.Vector3(), dc = new THREE.Vector3();
   m.onBeforeRender = (renderer, scene, camera, geometry, object) => {
@@ -732,13 +923,13 @@ function skinMaterial(look, skin, glow) {
   };
   const FX = HAND_FX.uniforms;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uHot: hot, uHotCol: hotCol, uVeins: { value: VEIN_V4 }, uTendons: { value: TENDON_V4 }, uSkinLook: { value: glass ? 1 : porc ? 2 : 0 }, uSeed: seed, uFlex: flex,
+    Object.assign(sh.uniforms, { uHot: hot, uHotCol: hotCol, uTipB: tipB, uVeins: { value: VEIN_V4 }, uTendons: { value: TENDON_V4 }, uSkinLook: { value: glass ? 1 : porc ? 2 : 0 }, uSeed: seed, uFlex: flex,
       uNailH: { value: REST ? REST.nH : v4n(5) }, uNailD: { value: REST ? REST.nD : Array.from({ length: 5 }, () => new THREE.Vector3(0, 0, -1)) }, uNailU: { value: REST ? REST.nU : Array.from({ length: 5 }, () => new THREE.Vector3(0, 1, 0)) }, uNailP: { value: REST ? REST.nP : v4n(5) },
       uJointP: { value: REST ? REST.joints.map((j) => j.P) : v4n(14) }, uJointD: { value: REST ? REST.joints.map((j) => j.D) : v4n(14) }, uJointU: { value: REST ? REST.joints.map((j) => j.U) : Array.from({ length: 14 }, () => new THREE.Vector3(0, 1, 0)) } });
     for (const k of Object.keys(FX)) sh.uniforms[k] = FX[k];
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 tags; attribute vec4 detail; attribute vec3 rest0; varying vec4 vTags; varying vec4 vDetail; varying vec3 vHW; varying vec3 vRest; varying vec3 vRestN; uniform vec4 uSleeve; uniform float uSkinLook;\n#define REST_OK ' + (REST ? 'true' : 'false') + NAIL_GLSL + NAIL_VERT)
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvTags = tags; vDetail = detail; vRest = rest0; vRestN = normal; vHW = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 tags; attribute vec4 detail; attribute vec3 rest0; attribute float cavity; varying float vCav; varying vec4 vTags; varying vec4 vDetail; varying vec3 vHW; varying vec3 vRest; varying vec3 vRestN; uniform vec4 uSleeve; uniform float uSkinLook;\n#define REST_OK ' + (REST ? 'true' : 'false') + NAIL_GLSL + NAIL_VERT)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvTags = tags; vDetail = detail; vCav = cavity; vRest = rest0; vRestN = normal; vHW = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         float nailDisp = 0.0;
         if (REST_OK && nailGeo(rest0).d < 0.6) nailDisp = nailShift(rest0, normalize(objectNormal), 0.028 * clamp(tags.r * 1.6 - 0.3, 0.0, 1.0));`)
@@ -772,9 +963,12 @@ function skinMaterial(look, skin, glow) {
         RE_Direct_Physical_Base( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, mW, reflectedLight );
       }`;
     sh.fragmentShader = patchShadowLoop(sh.fragmentShader, 'uSkinLook < 0.5')
-      .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', 'getPointLightInfo( pointLight, geometryPosition, directLight );\n\t\tif ( uSkinLook < 0.5 ) directLight.color *= 0.45;   // the note flashes: softer on skin')
+      .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', 'getPointLightInfo( pointLight, geometryPosition, directLight );\n\t\tif ( uSkinLook < 0.5 ) directLight.color *= uFlashSkin;   // the note flashes: softer on skin')
       .replace('#include <common>', `#include <common>
-        varying vec4 vTags; varying vec4 vDetail; varying vec3 vHW; varying vec3 vRest; varying vec3 vRestN;
+        varying vec4 vTags; varying vec4 vDetail; varying vec3 vHW; varying vec3 vRest; varying vec3 vRestN; varying float vCav; uniform float uCavity, uCavityMin;
+        #define CAV max(uCavity, uCavityMin)
+        ${HAND_SIDE_GLSL}
+        uniform float uTipB[10]; uniform float uTipK, uFlashSkin;
         uniform vec4 uHot[10]; uniform vec3 uHotCol; uniform float uSkinLook, uSeed; uniform vec4 uVeins[${VEINS.length / 4}]; uniform vec4 uTendons[4];
         uniform vec3 uRimDirW, uRimCol, uBounce, uKeyTint; uniform float uShoulder, uArmFade; uniform vec4 uSleeve; uniform vec3 uSleeveCol;`)
       .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>
@@ -814,11 +1008,11 @@ function skinMaterial(look, skin, glow) {
           c *= mix(vec3(0.95, 0.955, 0.965), vec3(1.04, 1.03, 1.02), mott);
           c *= 1.0 - 0.07 * smoothstep(0.62, 0.85, vn3(p * 31.0 + 7.0)) * lod(31.0);
           // the skin over a vein loses some red (it is not blue)
-          c *= mix(vec3(1.0), vec3(0.86, 0.92, 0.99), 0.7 * skinVein);
+          c *= mix(vec3(1.0), vec3(0.86, 0.92, 0.99), 0.45 * skinVein);   // (softer: at 0.7 they read as drawn lines in close-ups)
           // the hairy skin a little darker, with its follicles
           c = mix(c, c * vec3(0.93, 0.92, 0.94), vTags.a * 0.25);
           c *= 1.0 - 0.15 * vTags.a * step(0.9, hh3(floor(p * 70.0))) * lod(70.0);
-          c *= 1.0 - 0.10 * skinFold;
+          c *= 1.0 - (0.10 + 0.12 * CAV) * skinFold;   // (the folds over the joints and the palm's creases: deeper with the small shades, uCavity)
           // a pressing fingertip's pad pales a little
           c = mix(c, c * vec3(1.03, 1.05, 1.04) + 0.015, skinPress * skinTip * 0.5);
           // the nail: its bed's pink a third of the way back to the skin's own colour (short, natural nails that barely
@@ -848,7 +1042,9 @@ function skinMaterial(look, skin, glow) {
         #endif`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         if (uSkinLook < 0.5) {
-          roughnessFactor *= 0.92 + 0.16 * vn3((vRest + uSeed * 17.0) * 60.0);
+          vec3 pr = vRest + uSeed * 17.0;
+          roughnessFactor *= (0.92 + 0.16 * vn3(pr * 60.0)) * (0.9 + 0.2 * vn3(pr * 9.0 + 2.0));   // (and patchier: the highlights break up)
+          roughnessFactor += 0.05 * (1.0 - lod(34.0)) * (1.0 - skinPlate);                         // (the furrows, too fine to draw, still dull it)
           roughnessFactor += 0.1 * skinFold - 0.06 * skinOily;
           roughnessFactor = mix(roughnessFactor, mix(0.26, 0.42, max(skinFree, skinCut)), skinPlate);
         }
@@ -879,13 +1075,21 @@ function skinMaterial(look, skin, glow) {
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (uSkinLook > 0.5) { float h = 0.0; for (int i = 0; i < 10; i++) { vec3 q = vHW - uHot[i].xyz; h += uHot[i].w * exp(-dot(q, q) / 0.35); }
-          totalEmissiveRadiance += uHotCol * h * (uSkinLook < 1.5 ? 1.6 : 0.35); }`)
+          totalEmissiveRadiance += uHotCol * h * (uSkinLook < 1.5 ? 1.6 : 0.35); }
+        // a struck key's burst lighting the fingertip that struck it from below, the light showing through the skin
+        // (uTipB: each fingertip's burst, keys.js; on skin and porcelain tinted by their own colour)
+        if (uTipK > 0.0) { float b = 0.0; for (int i = 0; i < 10; i++) { vec3 q = vHW - uHot[i].xyz; b += uTipB[i] * exp(-dot(q, q) / 0.8); }   // (the tip's joint lies at the pad, on the key: the glow reaches up the last two bones)
+          totalEmissiveRadiance += uHotCol * mix(vec3(1.0), diffuseColor.rgb, uSkinLook > 0.5 && uSkinLook < 1.5 ? 0.0 : 0.6) * b * uTipK; }`)
       .replace('#include <lights_fragment_end>', `
         if (uSkinLook < 0.5) {
           vec3 nGW = inverseTransformDirection(skinNGeo, viewMatrix);
-          skinAO = capsAO(vHW, nGW, true).x;
+          // (and the small shades of the skin's own folds, CAVITY, as strong as uCavity says; none on the sleeve)
+          // and where a finger lies close beside another (the capsules' near term), deeper with them too
+          vec2 cAO = capsAO(vHW, nGW, true);
+          skinAO = cAO.x * mix(1.0, vCav, CAV * (1.0 - skinSlv));
+          if (CAV > 0.0) skinAO *= mix(1.0, cAO.y, 0.5 * min(CAV, 1.0));
           // a rim light from behind and above (the hands only), and light passing through thin skin when it comes from behind
-          IncidentLight rim; rim.direction = normalize((viewMatrix * vec4(uRimDirW, 0.0)).xyz); rim.color = uRimCol * skinAO; rim.visible = true;
+          IncidentLight rim; rim.direction = normalize((viewMatrix * vec4(uRimDirW, 0.0)).xyz); rim.color = uRimCol * skinAO * hsSide(); rim.visible = true;
           RE_Direct( rim, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
           float tMM = max(0.8, 2.0 * skinRadMM * clamp(-dot(skinNGeo, rim.direction), 0.0, 1.0)), s = 0.22 * tMM, dd = -s * s;
           vec3 T = vec3(0.233, 0.455, 0.649) * exp(dd / 0.0064) + vec3(0.1, 0.336, 0.344) * exp(dd / 0.0484) + vec3(0.118, 0.198, 0.0) * exp(dd / 0.187)
@@ -898,7 +1102,7 @@ function skinMaterial(look, skin, glow) {
         if (uSkinLook < 0.5) {
           // light bounced from skin to skin in the crevices is multiplied by the skin's colour each time: occluded skin
           // is darker and redder (Jimenez et al. 2016)
-          vec3 alb = diffuseColor.rgb, x = vec3(skinAO * skinNailAO);
+          vec3 alb = diffuseColor.rgb, x = vec3(skinAO * skinNailAO * (1.0 - 0.22 * (0.5 + 0.5 * min(CAV, 1.0)) * skinGroove));   // (and the grooves between the knuckles)
           vec3 mb = max(x, ((x * (2.0404 * alb - 0.3324) + (-4.7951 * alb + 0.6417)) * x + (2.7552 * alb + 0.6903)) * x);
           reflectedLight.indirectDiffuse *= mb;
           reflectedLight.directDiffuse *= mix(vec3(1.0), mb, 0.6) * mix(1.0, skinNailAO, 0.6);
@@ -908,13 +1112,30 @@ function skinMaterial(look, skin, glow) {
           #ifdef USE_CLEARCOAT
             clearcoatSpecularIndirect *= soS;
           #endif
+          // with the small shades on (uCavity: Side light, where nearly all the light is the key light's and the room's
+          // fill is gone): the key light itself darkened by them in full (the 0.6 above taken to 1), its highlights
+          // mostly, as the shadow maps cannot resolve folds this small
+          if (CAV > 0.0) {
+            float kC = min(CAV, 1.0);
+            reflectedLight.directDiffuse *= mix(vec3(1.0), mb, 0.4 * kC);
+            reflectedLight.directSpecular *= mix(1.0, so, 0.7 * kC);
+            #ifdef USE_CLEARCOAT
+              clearcoatSpecularDirect *= mix(1.0, so, 0.7 * kC);
+            #endif
+          }
+        }
+        { float sF = hsSide();   // (the room's fill and reflections, and the bounce, fade into Side light's dark too)
+          reflectedLight.indirectDiffuse *= sF; reflectedLight.indirectSpecular *= sF;
+          #ifdef USE_CLEARCOAT
+            clearcoatSpecularIndirect *= sF;
+          #endif
         }`)
       .replace('#include <opaque_fragment>', `
         if (uSkinLook < 0.5 && uShoulder > 0.5) outgoingLight = skinShoulder(outgoingLight - totalEmissiveRadiance) + totalEmissiveRadiance;
         outgoingLight *= 1.0 - uArmFade * smoothstep(7.0, 8.7, vRest.z);   // (the Keys picture: the forearm fades into the dark instead of ending in a cut)
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'hand9-' + look;
+  m.customProgramCacheKey = () => 'hand12-' + look;
   return m;
 }
 
@@ -956,6 +1177,7 @@ export function skinnedHands(scene, opts = {}) {
     g.setAttribute('tags', new THREE.BufferAttribute(MODEL.tags, 4, true));
     g.setAttribute('detail', new THREE.BufferAttribute(MODEL.detail, 4));
     g.setAttribute('rest0', new THREE.BufferAttribute(MODEL.rest0, 3));   // (the old frame, for the shader's patterns: PROPORTIONS)
+    g.setAttribute('cavity', new THREE.BufferAttribute(bakeCavity(), 1));  // (the small shades of the skin's folds: CAVITY)
     g.setIndex(new THREE.BufferAttribute(MODEL.tri, 1));
     g.computeVertexNormals();   // (before any mirroring: the mirror in the bones turns these the right way out)
     if (mirror) { const idx = MODEL.tri.slice(); for (let i = 0; i < idx.length; i += 3) { const a = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = a; } g.setIndex(new THREE.BufferAttribute(idx, 1)); }

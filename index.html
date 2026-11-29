@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src blob:; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Piano studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="assets/css/studio.css?v=30">
+<link rel="stylesheet" href="assets/css/studio.css?v=31">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -86,6 +86,45 @@
         <button type="button" role="radio" data-v="glass" aria-checked="false">Glass</button>
         <button type="button" role="radio" data-v="porcelain" aria-checked="false">Porcelain</button>
       </div>
+      <h2 class="hands-only">Light</h2>
+      <div class="seg hands-only" id="handlight" role="radiogroup" aria-label="Light">
+        <button type="button" role="radio" data-v="room" aria-checked="true">Room light</button>
+        <button type="button" role="radio" data-v="side" aria-checked="false">Side light</button>
+      </div>
+      <div class="seg hands-only" id="lightside" role="radiogroup" aria-label="Light from" hidden>
+        <button type="button" role="radio" data-v="left" aria-checked="true">From the left</button>
+        <button type="button" role="radio" data-v="right" aria-checked="false">From the right</button>
+      </div>
+      <p class="fine hands-only">Room light: the keys and hands as before, in a warm room light. Side light: one warm lamp low at one side and nothing else, so each finger is lit on one side and falls into shade on the other, with small shades in the creases, between the fingers and round the nails; the picture fades evenly into complete black away from the lamp. The flashes of the keys still show there as small lights, and "In the dark" below can fill it with mist, a river of the music just played, or gold flakes.</p>
+      <div class="hands-only" id="sidelook" hidden>
+        <label class="slider"><span>Darkness of the far side <small>(left: no fade)</small></span><input type="range" id="sidedark" min="0" max="1" step="0.05" value="1"></label>
+        <label class="slider"><span>Length of the fade <small>(left: short and steep)</small></span><input type="range" id="sidelen" min="0" max="1" step="0.05" value="0.5"></label>
+        <p class="fine">How dark the side away from the lamp becomes: right, complete black; left, no fade at all. The length: left, a short, steep fade, black from a little past the middle; right, a long, soft one, only the far edge going dark; the middle is as designed.</p>
+        <h2>In the dark</h2>
+        <p class="fine">Something living in Side light's dark side, the side away from the lamp. It shows only with Side light, and it is seen only by the light that reaches it: the lamp, the glowing notes and the flashes of the keys.</p>
+        <div class="seg wrap" id="darkfloat" role="radiogroup" aria-label="In the dark">
+          <button type="button" role="radio" data-v="none" aria-checked="true">Nothing</button>
+          <button type="button" role="radio" data-v="mist" aria-checked="false">Rising mist</button>
+          <button type="button" role="radio" data-v="river" aria-checked="false">Music river</button>
+          <button type="button" role="radio" data-v="flakes" aria-checked="false">Gold flakes</button>
+        </div>
+        <label class="slider" id="floatamountbox" hidden><span>Amount</span><input type="range" id="floatamount" min="0" max="1" step="0.05" value="0.5"></label>
+        <p class="fine">Rising mist: a slow, soft mist rising from behind the keys; it glows near the lamp, and each struck key lights the mist above it in its hand's colour; louder notes and chords send up stronger swells. Music river: the light of every note you play leaves its key as a stream of fine glowing powder, drifting away from the lamp into a slowly turning pool where both hands' colours swirl together, then sinks away after a few seconds: a melody leaves a thread, a chord a puff. Gold flakes: a slow swirl of tiny gold leaf, each flake flashing as it turns to the lamp. All of them move with the music.</p>
+      </div>
+      <label class="check hands-only" id="keylinebox"><input type="checkbox" id="keyline" checked><span>Line above the keys<small>The thin glowing line along the back of the keys, where the notes come down to them. Side light never has it.</small></span></label>
+      <h2 class="hands-only keyshands-only">Notes</h2>
+      <div class="seg hands-only keyshands-only" id="notelook" role="radiogroup" aria-label="Notes">
+        <button type="button" role="radio" data-v="bars" aria-checked="true">Light bars</button>
+        <button type="button" role="radio" data-v="jelly" aria-checked="false">Jellyfish falling</button>
+        <button type="button" role="radio" data-v="rise" aria-checked="false">Jellyfish rising</button>
+      </div>
+      <p class="fine hands-only keyshands-only">Light bars: each note a bar of light falling onto its key. Jellyfish falling: each note a glowing deep-sea jellyfish swimming down to its key, its bell reaching the key as the note sounds and flashing into it, its fine tentacles trailing behind for as long as the note lasts, with faint plankton drifting in the dark round them. Jellyfish rising: each jellyfish is born at its key as the note sounds and swims up, bell on top, in gentle surges; while the note is held its tentacles still reach down to the key, and when it ends they let go and trail after it.</p>
+      <h2 class="hands-only">Piano position</h2>
+      <div class="seg hands-only" id="pianopos" role="radiogroup" aria-label="Piano position">
+        <button type="button" role="radio" data-v="lower" aria-checked="true">Lower</button>
+        <button type="button" role="radio" data-v="lowest" aria-checked="false">Much lower</button>
+      </div>
+      <p class="fine hands-only">Where the keyboard sits in the picture. Lower: the hands show down to just below the knuckles. Much lower: mostly the fingers show, with more room above for the music.</p>
       <h2 class="hands-only">Hand posture</h2>
       <div class="seg hands-only" id="handposture" role="radiogroup" aria-label="Hand posture">
         <button type="button" role="radio" data-v="auto" aria-checked="true">Auto</button>
@@ -286,6 +325,6 @@
   </aside>
 </main>
 <footer class="credits">Grand piano recordings: Salamander Grand Piano by Alexander Holm (CC BY 3.0). Electric pianos and harpsichord: FluidR3 GM by Frank Wen. Music symbols converted from Bravura by Steinberg Media Technologies, and lettering converted from Libre Baskerville by Pablo Impallari and Rodrigo Fuenzalida, both under the <a href="assets/glyphs/OFL.txt">SIL Open Font License 1.1</a> (<a href="assets/glyphs/CREDITS.txt">details</a>).</footer>
-<script type="module" src="assets/js/studio.js?v=187"></script>
+<script type="module" src="assets/js/studio.js?v=204"></script>
 </body>
 </html>

@@ -4,9 +4,9 @@
 // exactly what playback shows.
 import * as THREE from '../vendor/three.min.js?v=7';
 import { isBlack } from './midi.js?v=13';
-import { createHands, handMeshes, KEY_TILT, KEY_LAYOUTS, KEY_LAYOUT_DEFAULT } from './hands.js?v=59';
-import { skinnedHands } from './handmesh.js?v=41';
-import * as HANDMESH from './handmesh.js?v=41';   // (its newer helpers are looked up by name, so an older cached copy still loads)
+import { createHands, handMeshes, KEY_TILT, KEY_LAYOUTS, KEY_LAYOUT_DEFAULT } from './hands.js?v=68';   // v68: handmesh v46 (slimmer fingers); v67: handmesh v45
+import { skinnedHands } from './handmesh.js?v=46';   // v46: slimmer fingers (0.88 of the measured girth); v45: finger proportions + Side light's fade on the lamp's light only, a struck key's burst on the fingertip (uTipB); v43: fingers as thick as measured hands, skin relief
+import * as HANDMESH from './handmesh.js?v=46';   // (its newer helpers are looked up by name, so an older cached copy still loads)
 
 const A0 = 21, C8 = 108;
 const Y0 = 0.82;          // height of the line where the notes meet the keys (just above the black keys' tops)
@@ -16,6 +16,10 @@ const LEAD = 1.9;         // seconds a note is visible before it reaches the key
 // plays the white keys (measured over five pieces: the wrist is 0.42-0.75 high, at z 7.8-11.45, mostly 10.3-11.1). The
 // joint then sits on the edge; reaching in over the black keys, a little of the forearm shows; its end never does.
 const WRIST = { y: 0.47, z: 11.2 };
+// The studio's "Piano position" (opts.pianoPos, 28 Nov 2026): the bottom edge crosses the hands further up than the wrist
+// line, so the keyboard sits lower in the picture: 'lower' (the default) cuts the hands just below the knuckles of the
+// back of the hand, 'lowest' shows mostly the fingers. (WRIST.z, 11.2, was the old framing, down to the wrist.)
+export const PIANO_POS = { lower: 9.6, lowest: 8.0 };
 // The cameras (elev: degrees above the level, looking down; fov: the lens, degrees up the picture; tilt: the plane the
 // glass bars fall in, leaning back to face the camera).
 // "Keys + hands": above the keys, looking down at them and up the wall of falling notes; the keyboard at least
@@ -55,6 +59,16 @@ const SLIP = { color: '#2a1a0f', grain: 0.6, roughness: 0.38 };
 const POOL = { comb: { w: 6, floor: 0.34, back: 0.6, peak: 0.9, room: 0.7 }, keys: { w: 9, floor: 0.42, back: 0.75, peak: 1, room: 0.7 }, dt: 0.1, reach: 0.35, sigma: 0.5 };
 // How brightly a played key glows in its hand's colour, for its heat: [black key, white key], per picture.
 const KEY_GLOW = { comb: [0.8, 0.5], keys: [0.7, 0.32] };
+// The burst as a key is struck (the "Flash at the keys" slider, o.flash: 0 none, 1 its usual strength, 1.5 by default):
+// from the onset it is full for about 0.1 s and gone by about 0.35 s (shape: a share `fast` falling as
+// exp(-(age / tau)^pow), the rest as exp(-age / tail)), times vel[0] + vel[1] * the note's velocity. It lights the key's
+// face in its hand's colour (glow: emissive [black, white]; tint: how far the key's own colour turns to the hand's, at
+// most tintMax), throws a pool of light round the key (light: the point light's intensity per unit of burst [Sheet music
+// + hands, Keys + hands], held: its share of the steady held glow; at y above the keys, z along them, reaching `dist`)
+// and onto the fingertip that struck it (tip: the skin's own glow there, handmesh.js uTipBurst). A pure function of t.
+const BURST = { fast: 0.8, tau: 0.15, pow: 1.6, tail: 0.5, vel: [0.35, 0.9], glow: { comb: [1.0, 0.5], keys: [1.6, 0.45] }, tint: { comb: [0, 0.3], keys: [0, 0.45] }, tintMax: 0.7,
+  light: [9, 3.5], held: [1, 0.45], y: 1.6, z: 1.9, dist: 6, tip: 0.7 };
+const burstAt = (age) => (age < 0 ? 0 : BURST.fast * Math.exp(-((age / BURST.tau) ** BURST.pow)) + (1 - BURST.fast) * Math.exp(-age / BURST.tail));
 // The walnut grain (floor and key slip): a share either way (-0.5 .. 0.5) at world point p.
 const GRAIN_GLSL = `
 float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -76,6 +90,23 @@ float walnut(vec2 p) {          // p: along the grain, across it (world units)
 // shade as in the photographs: a faint rim from behind (rim), the light the keys throw back up onto the undersides
 // (bounce), and the room's reflections at skinEnv (the skin has its own share of them; the rest of the scene has env).
 const COMB_LIGHT = { color: '#ffd2a0', intensity: 2.4, pos: [-22, 12, 16], ambient: 0.015, env: 0.08, theta: 0.12, tint: [1, 1, 1.04], rim: [0.3, 0.26, 0.22], bounce: [0.18, 0.155, 0.125], skinEnv: 0.04 };
+// "Side light" (the Look tab's Light; "Room light", the light above, is the default): chiaroscuro, one warm key light
+// from the pianist's left or right (opts.lightSide) and no fill, so each finger is lit on the side toward the light and
+// falls into deep shade on the other, and the whole picture fades into black away from the light (stage.js SIDE_FADE,
+// over the picture). dir: toward the light from the keys, for light from the left (x turned round for the right): low
+// (about 18 degrees up), from the side and a little from in front, so it rakes across the keys and the backs of the
+// hands and each finger throws a long shadow along the keys. Per picture (comb: "Sheet music + hands", keys: "Keys +
+// hands"): colour, intensity, the room's ambient and reflections nearly gone (env, and skinEnv on the skin in "Sheet
+// music + hands"), the penumbra (theta), and on the skin: the key light's tint, a faint rim only from the lit side and
+// behind (rim, rimDir for light from the left), almost no light bounced up from the keys (bounce), and the small
+// shades of the skin's own folds in full (cavity: handmesh.js CAVITY; 0 in Room light, the look before them); and the
+// light a struck key throws round it (flash: a share of Room light's), lower, so that over the dimmer keys the flash of a
+// key does not wash its neighbours in its hand's colour, nor light up the dark side.
+const RIM_DIR = new THREE.Vector3(0.25, 0.55, -0.8).normalize();   // (the rim's direction in Room light: handmesh.js HAND_FX)
+const SIDE_LIGHT = {
+  comb: { color: '#ffd3a6', intensity: 3.4, dir: [-1, 0.34, 0.22], ambient: 0, env: 0.006, skinEnv: 0.004, theta: 0.1, tint: [1, 1, 1.04], rim: [0.07, 0.055, 0.04], rimDir: [-0.7, 0.45, -0.55], bounce: [0.035, 0.03, 0.024], cavity: 1, flash: 0.5 },
+  keys: { color: '#fff1e4', intensity: 3.3, dir: [-1, 0.34, 0.22], ambient: 0, env: 0.02, theta: 0.09, tint: [1, 1, 1.05], rim: [0.1, 0.085, 0.07], rimDir: [-0.7, 0.45, -0.55], bounce: [0.05, 0.045, 0.04], cavity: 1, flash: 0.6 },
+};
 
 // The keys' places: the black keys by the studio's "Black keys" setting (hands.js / fingering.js KEY_LAYOUTS: 'piano',
 // spread within each group as on a real piano and 0.5 wide, the default; or 'even', on the white keys' boundaries and
@@ -91,7 +122,10 @@ layoutKeys(KEY_LAYOUT_DEFAULT);
 const rnd = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
-// Molten glass: two temperature ramps (from cooling glass to white-hot), one for each hand.
+// Molten glass: two temperature ramps (from cooling glass to white-hot), one for each hand. The bars, the keys' glow and
+// the light a struck key throws take their hand's colour from the studio's "Colours" (stage.js THEMES: notes[0] the
+// right hand, notes[1] the left, as in every other picture; glassOf) or, in "Sheet music + hands", from the paper's pair
+// of hand colours. The fixed amber and copper style below is used only when asked for by name (opts.style).
 export const GLASS_STYLES = {
   molten: {
     name: 'Molten glass',
@@ -100,6 +134,22 @@ export const GLASS_STYLES = {
     seam: '#ff9a3a', wall: ['#0b0604', '#030202'], line: '#5a2a10', ember: '#ffb040',
   },
 };
+// A molten-glass style from the two hands' colours (THREE.Color or hex; right hand first): each ramp runs from the
+// colour cooled nearly to black, through a deep shade of it and the colour itself, to a white-hot tint of it (lightness
+// in sRGB HSL: GLASS_RAMP); the line at each C and the glowing seam at the keys take the two colours' mix.
+const GLASS_RAMP = { l: [0.07, 0.34, null, 0.86], s: [0.9, 1, 1, 0.95], line: 0.035 };
+// the luminance (linear) of a colour; and a hand's colour brought to the luminance LIGHT_Y (by at most LIGHT_K either
+// way) for the light it gives: a struck key's glow and the light it throws on the keys and fingers, so a pale colour
+// (gold, mint, aqua) does not flood the keyboard while a deep one (blue, rose) still shows
+const lumY = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+const LIGHT_Y = 0.4, LIGHT_K = [0.55, 1.5];
+const lightOf = (c) => c.clone().multiplyScalar(Math.min(LIGHT_K[1], Math.max(LIGHT_K[0], LIGHT_Y / Math.max(lumY(c), 1e-4))));
+function glassOf(right, left) {
+  const S = THREE.SRGBColorSpace, hsl = {};
+  const ramp = (c) => { c = new THREE.Color(c); c.getHSL(hsl, S); return GLASS_RAMP.l.map((l, i) => (l == null ? c.clone() : new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * GLASS_RAMP.s[i]), l, S))); };
+  const R = ramp(right), L = ramp(left), mid = R[2].clone().lerp(L[2], 0.5);
+  return { name: 'Molten glass (hand colours)', right: R, left: L, seam: mid, wall: GLASS_STYLES.molten.wall, line: mid.clone().multiplyScalar(GLASS_RAMP.line / Math.max(lumY(mid), 1e-4)), ember: mid };
+}
 
 const NOISE = `
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -126,8 +176,15 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`;
 
+// Side light's fade (handmesh.js HAND_SIDE_GLSL; a stand-in when an older cached handmesh.js has none)
+const SIDE_GLSL = HANDMESH.HAND_SIDE_GLSL || 'float hsSide() { return 1.0; }';
+const SIDE_U = HANDMESH.HAND_FX?.uniforms?.uSideF ? HANDMESH.HAND_FX.uniforms : { uSideF: { value: new THREE.Vector4(0, 0, 1, 1) }, uSideG: { value: new THREE.Vector4(0.1, 0.95, 1, 1) } };
+// In Side light the falling notes are lights of their own: on the far side they lose only this share of their light
+// (the lamp-lit keys, hands and case all of it, the wall behind the notes too), so they still glow out of the dark.
+const NOTE_SIDE = 0.25;
 const NOTE_FRAG = `
 uniform float uTime, uTop, uGain;
+${SIDE_GLSL}
 uniform vec3 uR0, uR1, uR2, uR3, uL0, uL1, uL2, uL3;
 varying vec2 vP; varying float vW, vH, vYw, vVel, vHand, vSeed, vOn, vDur;
 ${NOISE}
@@ -174,13 +231,233 @@ void main() {
   col += hot * glow * 3.0;
   float alpha = inside * mix(0.42, 1.0, core) + glow;
   float top = smoothstep(uTop, uTop - 2.5, vYw);                    // appear softly at the top of the picture
-  gl_FragColor = vec4(col * uGain, clamp(alpha, 0.0, 1.0) * top);
+  gl_FragColor = vec4(col * uGain * mix(1.0, hsSide(), ${NOTE_SIDE.toFixed(3)}), clamp(alpha, 0.0, 1.0) * top);
+}`;
+
+// ---- "Jellyfish" (the Look tab's Notes; Light bars are the default): each note a glowing deep-sea jellyfish on the
+// bar's own path and timing. Its bell is the note's leading end and reaches the line at the keys at the onset; there it
+// flashes into the key's burst, opening out and fading (stopped at the line); its tentacles trail behind it for as long
+// as the note lasts (their ends are the note's end), then stream into the key. Drawn by the shader below on the same
+// instanced quads as the bars (no meshes): the bell a signed-distance dome, the tentacles and frilled oral arms analytic
+// curves. JELLY: bell: its width a share of the key's spacing [white, black] (never wider than the gap to a note struck
+// with it, `chord` s apart, times `gap`, nor narrower than `min`), times `vel` [quiet, loud] and, for a short note, `short`
+// [at dur 0.06 s, from 0.35 s on]; height: the dome's height per unit of half-width; pulse: its period [least, more by
+// seed] s and depth; tent / arms: how many threads and frilled oral arms. All a pure function of t.
+// "Rising jellyfish" ('rise', the same shader with RISE defined): nothing comes down; each jellyfish is born at its key
+// in the burst as the note sounds and swims up, bell on top, in surges with its pulse (swim(): `rise` times the bars'
+// speed on average). While the note is held its tentacles still reach down to the key; at the note's end they let go
+// and trail after it, as long as the distance it swam while the note sounded. It drifts a little sideways as it goes.
+export const NOTE_LOOKS = ['bars', 'jelly', 'rise'];
+const JELLY = { w: [1.3, 1.1], chord: 0.12, gap: 0.94, min: 0.36, vel: [0.82, 1.0], short: [0.45, 1.0], warm: '#ffa04a', deep: '#5b4dff', plankton: 420, side: 0.15, rise: 0.42 };
+// how far a rising jellyfish has swum by `age` (in seconds of the bars' speed): a quick surge as its bell contracts
+// (the first 0.32 of each pulse) and a slow glide after; the pulse is the same as the bell's in JELLY_FRAG
+const SWIM_GLSL = `
+float swimE(float f) { return 0.75 * smoothstep(0.0, 0.32, f) + 0.25 * f; }
+float swim(float age, float seed) { float T = 0.58 + 0.3 * seed, o = seed * 3.7, x = age / T + o; return T * (floor(x) - floor(o) + swimE(fract(x)) - swimE(fract(o))) * ${JELLY.rise.toFixed(3)}; }
+float drift(float age, float seed, float r0) { return 0.14 * (0.5 + r0) * sin(age * 0.55 + seed * 11.0) * smoothstep(0.0, 1.5, age); }`;
+function swimJS(age, seed) {
+  const E = (f) => 0.75 * (f <= 0 ? 0 : f >= 0.32 ? 1 : (f / 0.32) ** 2 * (3 - 2 * f / 0.32)) + 0.25 * f;
+  const T = 0.58 + 0.3 * seed, o = seed * 3.7, x = age / T + o;
+  return T * (Math.floor(x) - Math.floor(o) + E(x - Math.floor(x)) - E(o - Math.floor(o))) * JELLY.rise;
+}
+const JELLY_VERT = `
+attribute float iX, iW, iOn, iDur, iVel, iHand, iSeed, iBlack, iJW;
+uniform float uTime, uSpeed, uTop; uniform vec3 uUp, uN, uBase;
+varying vec2 vP; varying float vH, vYw, vVel, vHand, vSeed, vOn, vDur, vJW;
+${SWIM_GLSL}
+void main() {
+  vVel = iVel; vHand = iHand; vSeed = iSeed; vOn = iOn; vDur = iDur; vJW = iJW;
+#ifdef RISE
+  // rising: the apex at ap above the line, the tentacles' ends L below it (at the key while the note is held)
+  float age = uTime - iOn;
+  float ap = uSpeed * swim(max(age, 0.0), iSeed);
+  float L = max(uSpeed * swim(clamp(age, 0.0, iDur), iSeed), iJW * 2.6 + 0.2);
+  if (age < 0.0 || ap - L > uTop + 1.0) { vP = vec2(0.0); vH = 0.0; vYw = -1.0; gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  float hw = iJW * 0.62 + 0.3 + 0.2 * (0.5 + iJW * 0.5);
+  float sl = ap + 0.6 - position.y * (L + 0.9);                      // from above the bell (its halo) to below the threads
+  vP = vec2(position.x * 2.0 * hw, ap - sl); vH = L; vYw = sl;
+  gl_Position = projectionMatrix * viewMatrix * vec4(uBase + vec3(iX + vP.x, 0.0, 0.0) + uUp * sl + uN * (0.04 + iBlack * 0.06), 1.0);
+#else
+  float h = max(iDur * uSpeed, iJW * 2.6 + 0.2);                     // (a short note: tentacles about three times its bell)
+  float yb = (iOn - uTime) * uSpeed;
+  float hw = iJW * 0.62 + 0.3;                                       // room for the swaying threads and the glow
+  float below = 0.6 + clamp(-yb, 0.0, 0.6 * uSpeed);                // (the bell stops at the line after the onset)
+  vec2 local = vec2(position.x * 2.0 * hw, position.y * (h + 0.3 + below) - below);
+  vP = local; vH = h;
+  float s = yb + local.y;
+  vYw = s;
+  gl_Position = projectionMatrix * viewMatrix * vec4(uBase + vec3(iX + local.x, 0.0, 0.0) + uUp * s + uN * (0.04 + iBlack * 0.06), 1.0);
+#endif
+}`;
+const JELLY_FRAG = `
+uniform float uTime, uTop, uGain, uSpeed;
+uniform vec3 uHandR, uHandL, uWarm, uDeep;
+${SIDE_GLSL}
+varying vec2 vP; varying float vH, vYw, vVel, vHand, vSeed, vOn, vDur, vJW;
+${SWIM_GLSL}
+float h1(float n) { return fract(sin(n * 127.1 + 0.37) * 43758.5453); }
+// a fine thread: its brightness at distance d, half-width ww, never thinner than about a pixel (px), keeping its light
+float thread(float d, float ww, float px) { float w = max(ww, 0.8 * px); return exp(-d * d / (w * w)) * (ww / w); }
+void main() {
+  if (vYw < 0.0) discard;                                           // what has gone into the keys
+  float px = max(length(vec2(dFdx(vP.y), dFdy(vP.y))), 1e-4);       // world units per pixel
+  float age = uTime - vOn, yb = -age * uSpeed;                      // the head's distance from the line
+  vec3 hc = vHand > 0.5 ? uHandL : uHandR;
+  float R0 = vJW * 0.5;
+  // ---- the bell: it pulses (a quick contraction, a slow relaxing), at its own pace
+  float ph = fract(age / (0.58 + 0.3 * vSeed) + vSeed * 3.7);
+  float k = ph < 0.28 ? smoothstep(0.0, 0.28, ph) : 1.0 - smoothstep(0.28, 1.0, ph);
+#ifdef RISE
+  // rising: no opening out at the line; instead born small in the burst, growing to full size in a quarter second
+  float dis = 0.0, born = 0.4 + 0.6 * smoothstep(0.0, 0.25, age);
+  float dx = drift(age, vSeed, R0);                                 // the bell's sideways drift
+  float by = vP.y;                                                  // below the bell's apex
+  float held = age < vDur ? 1.0 : 0.0;
+#else
+  float dis = clamp(age / 0.24, 0.0, 1.0), born = 1.0;              // after the strike: opening out and fading at the line
+  float dx = 0.0, held = 0.0;
+  float by = vYw - max(yb, 0.0);                                    // above the bell's apex (stopped at the line after the onset)
+#endif
+  float R = R0 * (1.0 - 0.14 * k) * (1.0 + 0.7 * dis) * born;
+  float bH = R0 * 1.3 * (1.0 + 0.16 * k) * (1.0 - 0.45 * dis) * born;
+  float bx = vP.x - dx;
+  float xr = clamp(bx / R, -1.0, 1.0), ew = sqrt(max(0.0, 1.0 - xr * xr));
+  float rimY = bH + 0.04 * R * ew + 0.035 * R0 * sin(bx / R * 18.85 + vSeed * 6.0);   // the margin, gently scalloped
+  vec2 q = vec2(bx / (R * (1.0 + 0.05 * smoothstep(0.45, 1.0, by / bH))), (by - bH) / bH);   // (the margin flared a little)
+  float dl = length(q);
+  float dE = (dl - 1.0) * min(R, bH);
+  float d = max(dE, by - rimY);                                     // signed distance (about) to the bell's outline
+  float aa = max(fwidth(d), px) * 0.9;
+  float inside = 1.0 - smoothstep(-aa, aa, d);
+  float nz = sqrt(max(0.0, 1.0 - min(dot(q, q), 1.0)));
+  float fres = 1.0 - nz;
+  // radial ribs: meridians of the dome seen from the side, converging on the apex
+  float sx = clamp(q.x / sqrt(max(0.02, 1.0 - q.y * q.y)), -1.0, 1.0);
+  float a = asin(sx) * 14.0 / 6.2832 + vSeed * 4.0 + 0.05 * sin(uTime * 0.7 + vSeed * 9.0);
+  float fa = fwidth(a), da = abs(fract(a + 0.5) - 0.5);
+  float rib = (1.0 - smoothstep(0.07, 0.07 + max(fa, 0.03) * 1.6, da)) * (1.0 - smoothstep(0.2, 0.45, fa)) * smoothstep(-0.98, -0.75, q.y);
+  float band = 0.5 + 0.5 * cos(da * 12.566);                        // the lit jelly between two ribs
+  // the warm body: pale gold, strongest in the middle of the dome, with a hotter core
+  float cr = q.x * q.x * 2.4 + (q.y + 0.5) * (q.y + 0.5) * 3.2, body = exp(-cr), hotc = exp(-cr * 6.0);
+  // the margin: a thin bright line along the bell's opening, and the flared rim
+  float margin = exp(-abs(by - rimY) / (0.05 * R0 + px)) * smoothstep(1.1, 0.85, abs(bx / R));
+#ifdef RISE
+  float approach = exp(-age / 0.6);                                 // brightest just born, near the keys
+  float flash = exp(-age / 0.09) * (0.6 + 0.6 * vVel);
+  float life = 1.0 - 0.35 * smoothstep(vDur, vDur + 2.0, age);      // a little dimmer once the note has ended
+#else
+  float approach = yb > 0.0 ? exp(-yb / 1.1) : 1.0;                 // brighter as it nears the keys
+  float flash = (age > 0.0 ? exp(-age / 0.07) : approach * 0.35) * (0.6 + 0.6 * vVel);
+  float life = (1.0 - dis) * (1.0 - dis);
+#endif
+  vec3 gold = mix(uWarm, vec3(1.0, 0.93, 0.78), 0.22);
+  vec3 skin = hc * (0.05 + 0.12 * band) * (1.0 - 0.6 * rib) + hc * 0.8 * pow(fres, 3.0);
+  vec3 bell = skin + gold * (body * 0.62 * (0.65 + 0.35 * band) * (1.0 - 0.75 * rib) + hotc * 0.25) * (0.8 + 0.4 * vVel) + mix(hc, gold, 0.45) * margin * 0.5;
+  bell *= (0.8 + 0.3 * vVel) * (1.0 + 0.4 * approach) * (1.0 + 1.8 * flash);
+  float halo = exp(-max(d, 0.0) / (0.09 + 0.12 * flash)) * (1.0 - inside);
+  vec3 col = (bell * inside + hc * halo * (0.22 + 0.9 * flash)) * life;
+  float alpha = inside * 0.42 * life;
+  // ---- the tentacles: fine luminous threads from the margin, trailing to the note's end, swaying in a travelling wave
+  float bHn = R0 * 1.3;
+  float s = vP.y - bHn;                                             // along them, from the margin
+  float Lt = max(vH - bHn, 0.3);
+#ifdef RISE
+  float sounding = smoothstep(vDur, vDur + 1.5, age);               // (after the note's end: thinner and dimmer)
+  float thin = 1.0 - 0.3 * sounding;
+#else
+  float sounding = clamp(age / max(vDur, 0.05), 0.0, 1.0);
+  float thin = 1.0 - 0.45 * sounding;
+#endif                               // thinning and dimming as the note's end comes through
+  vec3 tent = vec3(0.0);
+  if (s > -0.06 && s < Lt + 0.1) {
+    float grow = min(1.0, s / (2.2 * R0 + 0.4)), fan = smoothstep(0.0, 6.0, s), lng = smoothstep(1.5, 6.0, Lt);
+    float nT = mix(5.0, 11.0, smoothstep(0.8, 4.0, Lt));              // (fewer threads on a short note)
+    for (int i = 0; i < 11; i++) {
+      if (float(i) >= nT) break;
+      float fi = float(i), hi = h1(vSeed * 91.0 + fi * 7.13), hj = h1(vSeed * 13.0 + fi * 3.71);
+      float u = (fi + 0.5) / nT * 2.0 - 1.0;
+      float x0 = (u + 0.09 * (hj - 0.5)) * R0 * (0.9 - 0.12 * grow + 0.3 * (hi - 0.5) * grow + 0.3 * fan);
+      float Li = Lt * (0.86 + 0.14 * hi) * (Lt < 2.0 ? 0.78 + 0.22 * hj : 1.0);
+      float lam = 2.4 + 3.2 * hj, amp = (0.03 + 0.07 * hi + 0.04 * (1.0 - lng)) * (0.3 + 0.7 * grow) * (0.5 + R0) * (1.0 + 0.8 * fan);
+      float arg = 6.2832 * (s / lam - uTime * (0.3 + 0.25 * hj)) + hi * 30.0;
+      float f = s / Li;
+      float anc = held * f * f;                                     // (held: the ends still at the key, swaying less there)
+      float xc = (x0 + amp * sin(arg) * (1.0 - 0.7 * anc) + 0.08 * grow * (0.5 + R0) * sin(s * 0.3 + uTime * 0.5 + hj * 9.0)) * (1.0 - 0.5 * anc) + dx * (1.0 - held * f);
+      float sl = amp * cos(arg) * 6.2832 / lam;
+      float dd = abs(vP.x - xc) / sqrt(1.0 + sl * sl);
+      float along = smoothstep(-0.05, 0.05, s) * (1.0 - smoothstep(0.8, 1.0, f)) * mix(1.0, mix(0.7, 0.32, lng), f);
+      vec3 c = mix(mix(hc, uWarm, 0.3), mix(hc, uDeep, 0.6), smoothstep(0.0, 0.65, f) * mix(0.4, 1.0, lng));
+      tent += c * thread(dd, 0.009 * (1.0 - 0.55 * f) * thin, px) * along * (0.45 + 0.4 * hj) * smoothstep(-0.1, 0.1 + 0.4 * lng, s);
+    }
+    // the oral arms: a few frilled, translucent curtains from under the bell, shorter than the threads
+    float sa = vP.y - bHn * 0.8, La = min(Lt * 0.62, 7.0 * R0 + 0.6) + 0.25;
+    if (sa > 0.0 && sa < La) {
+      float ga = min(1.0, sa / (2.5 * R0 + 0.3));
+      for (int i = 0; i < 4; i++) {
+        float fi = float(i), hi = h1(vSeed * 57.0 + fi * 5.3);
+        float fa2 = sa / La;
+        float xa = dx + (fi - 1.5) * R0 * 0.16 + ga * (0.06 + 0.08 * hi) * (0.5 + R0) * sin(6.2832 * (sa / (3.0 + 1.5 * hi) - uTime * 0.25) + fi * 1.9 + vSeed * 7.0);
+        float aw = R0 * (0.24 + 0.08 * hi) * pow(max(1.0 - fa2, 0.0), 0.7) * (0.75 + 0.25 * sin(sa * 6.0 - uTime * 1.4 + fi * 2.0)) * thin;
+        float e = abs(vP.x - xa) / max(aw, px);
+        float rib2 = smoothstep(1.0, 0.6, e) * (0.3 + 0.6 * smoothstep(0.3, 0.9, e) + 0.2 * sin(sa * 8.0 + e * 3.0 + fi - uTime * 0.8));
+        vec3 c = mix(mix(vec3(0.92, 0.86, 1.0), hc, 0.45), mix(hc, uDeep, 0.5), smoothstep(0.0, 0.8, fa2));
+        tent += c * rib2 * 0.4 * smoothstep(0.0, 0.5 * R0 + 0.1, sa) * (1.0 - fa2 * 0.6) * min(1.0, aw / px);
+        alpha += rib2 * 0.05 * smoothstep(0.0, 0.5 * R0 + 0.1, sa);
+      }
+    }
+  }
+  float tdim = (0.85 + 0.3 * vVel) * (age > 0.0 ? mix(1.0, 0.6, sounding) : 1.0);
+#ifdef RISE
+  if (age < 0.0) discard;
+#endif
+  col += tent * tdim * 1.25;
+#ifdef RISE
+  float top = smoothstep(uTop + 0.5, uTop - 3.0, vYw + vP.y);       // the whole animal fading as its bell nears the top
+#else
+  float top = smoothstep(uTop, uTop - 2.5, vYw);                    // appear softly at the top of the picture
+#endif
+  float m = top * uGain * mix(1.0, hsSide(), ${JELLY.side.toFixed(3)});
+  if (max(col.r, max(col.g, col.b)) * m < 0.002 && alpha < 0.002) discard;
+  gl_FragColor = vec4(col * m, clamp(alpha, 0.0, 1.0) * top);
+}`;
+// the plankton: faint specks drifting slowly up through the plane of the notes (a little in front of it and behind),
+// lit by the nearest jellyfish (uB: x, height on the plane, strength, hand) and the keys' bursts (uK)
+const PLANKTON_VERT = `
+attribute vec4 iS;
+uniform float uTime, uTop, uX0, uXW; uniform vec3 uUp, uN, uBase, uHandR, uHandL;
+uniform vec4 uB[24]; uniform vec4 uK[5];
+varying vec2 vQ; varying vec3 vC;
+void main() {
+  float span = uTop + 3.0;
+  float s = mod(iS.y * span + uTime * (0.12 + 0.1 * iS.w), span) - 1.0;
+  float x = uX0 + iS.x * uXW + 0.25 * sin(uTime * (0.2 + 0.2 * iS.w) + iS.w * 40.0);
+  float z = (iS.z - 0.5) * 3.0;
+  float sz = 0.028 + 0.04 * fract(iS.w * 7.31);
+  vec3 lit = vec3(0.0);
+  for (int i = 0; i < 24; i++) { vec4 b = uB[i]; if (b.z <= 0.0) continue; vec2 dv = vec2(x - b.x, s - b.y); lit += (b.w > 0.5 ? uHandL : uHandR) * b.z / (1.0 + dot(dv, dv) * 1.4); }
+  for (int i = 0; i < 5; i++) { vec4 b = uK[i]; if (b.z <= 0.0) continue; vec2 dv = vec2(x - b.x, s - b.y); lit += (b.w > 0.5 ? uHandL : uHandR) * b.z / (1.0 + dot(dv, dv) * 0.5); }
+  float tw = 0.6 + 0.4 * sin(uTime * (1.0 + 2.0 * iS.w) + iS.w * 70.0);
+  float edge = smoothstep(-1.0, 0.5, s) * smoothstep(uTop, uTop - 3.0, s);
+  vC = (vec3(0.16, 0.2, 0.3) * tw + lit * 0.5) * edge;
+  vQ = position.xy * 2.0;
+  gl_Position = projectionMatrix * viewMatrix * vec4(uBase + vec3(x + position.x * sz * 3.0, 0.0, 0.0) + uUp * (s + position.y * sz * 3.0) + uN * z, 1.0);
+}`;
+const PLANKTON_FRAG = `
+uniform float uGain;
+${SIDE_GLSL}
+varying vec2 vQ; varying vec3 vC;
+void main() {
+  float r2 = dot(vQ, vQ);
+  if (r2 > 1.0) discard;
+  float a = exp(-r2 * 9.0);
+  gl_FragColor = vec4(vC * a * uGain * mix(1.0, hsSide(), ${JELLY.side.toFixed(3)}), 0.0);
 }`;
 
 const WALL_FRAG = `
 uniform vec3 uA, uB, uLine, uUp, uBase; uniform float uTime, uPedal, uEnergy; uniform float uC[16]; uniform int uNC;
 varying vec3 vW;
 ${NOISE}
+${SIDE_GLSL}
 void main() {
   float y = dot(vW - uBase, uUp);
   vec3 col = mix(uA, uB, clamp(y / 26.0, 0.0, 1.0));
@@ -189,7 +466,7 @@ void main() {
   for (int i = 0; i < 16; i++) { if (i >= uNC) break; float dx = abs(vW.x - uC[i]); lines += smoothstep(0.05, 0.0, dx); }
   col += uLine * lines * (0.35 + 0.65 * exp(-y / 7.0));
   col += uLine * 2.2 * exp(-max(y, 0.0) / 1.6) * (0.25 + 0.5 * uPedal + 0.4 * uEnergy);  // warm light pooling above the keys
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col * hsSide(), 1.0);
 }`;
 
 // the pool of light round the hands (HAND_FX.uPool; a stand-in when an older cached handmesh.js has none)
@@ -216,7 +493,8 @@ function woodGrain(m, name, amp, uv, pool = null) {
 // built, as the stage replaces its keyboard without disposing it
 let lastLights = [];
 export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
-  const style = GLASS_STYLES[opts.style] || GLASS_STYLES.molten;
+  // (the hands' colours: the paper's pair in "Sheet music + hands" (opts.handColors), else the chosen Colours, T.notes)
+  const style = GLASS_STYLES[opts.style] || glassOf(...(opts.handColors || [T?.notes?.[0] || '#ffa42a', T?.notes?.[1 % (T?.notes?.length || 1)] || '#ff6a40']));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(style.wall[1]);
   scene.environment = env; scene.environmentIntensity = 0.35;
@@ -234,7 +512,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const cs = [];
   for (let p = 24; p <= C8; p += 12) if (p >= lo && p <= hi) cs.push(KX[p] - 0.5);
   const wallU = { uA: { value: new THREE.Color(style.wall[0]) }, uB: { value: new THREE.Color(style.wall[1]) }, uLine: { value: new THREE.Color(style.line) },
-    uTime: { value: 0 }, uPedal: { value: 0 }, uEnergy: { value: 0 }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uBase: { value: new THREE.Vector3(0, Y0, PLANE_Z) }, uC: { value: [...cs, ...Array(16).fill(0)].slice(0, 16) }, uNC: { value: Math.min(16, cs.length) } };
+    uTime: { value: 0 }, uPedal: { value: 0 }, uEnergy: { value: 0 }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uBase: { value: new THREE.Vector3(0, Y0, PLANE_Z) }, uC: { value: [...cs, ...Array(16).fill(0)].slice(0, 16) }, uNC: { value: Math.min(16, cs.length) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(400, 200).translate(0, 100, 0), new THREE.ShaderMaterial({ uniforms: wallU,
     vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: WALL_FRAG, depthWrite: true }));
@@ -259,7 +537,8 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   }
 
   // ---- light
-  scene.add(new THREE.AmbientLight('#fff4ea', combined ? COMB_LIGHT.ambient : 0.1));
+  const ambient = new THREE.AmbientLight('#fff4ea', combined ? COMB_LIGHT.ambient : 0.1);
+  scene.add(ambient);
   if (combined) scene.environmentIntensity = COMB_LIGHT.env;   // a dark room: the keys and hands come out of shadow
   const keyLight = new THREE.DirectionalLight(combined ? COMB_LIGHT.color : '#fff1e0', combined ? COMB_LIGHT.intensity : 1.4);
   if (combined) keyLight.position.set(cx + COMB_LIGHT.pos[0], COMB_LIGHT.pos[1], COMB_LIGHT.pos[2]); else keyLight.position.set(cx - 10, 26, 18);
@@ -292,7 +571,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     const m = new THREE.Mesh(black ? blackGeo : whiteGeo, mat);
     m.position.set(KX[p], black ? 0.58 : 0, 0);
     m.castShadow = true; m.receiveShadow = true;
-    scene.add(m); keys[p] = { mesh: m, black };
+    scene.add(m); keys[p] = { mesh: m, black, base: mat.color.clone() };
   }
 
   // ---- the notes: one instanced quad per note, drawn as molten glass by the shader
@@ -313,11 +592,47 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const tiltUp = new THREE.Vector3(0, 1, 0), tiltN = new THREE.Vector3(0, 0, 1), base = new THREE.Vector3(0, Y0, PLANE_Z);
   const noteU = { uTime: { value: 0 }, uSpeed: { value: 8 }, uPad: { value: 0.35 }, uTop: { value: 30 }, uGain: { value: 1 }, uUp: { value: tiltUp }, uN: { value: tiltN }, uBase: { value: base },
     uR0: { value: C(style.right[0]) }, uR1: { value: C(style.right[1]) }, uR2: { value: C(style.right[2]) }, uR3: { value: C(style.right[3]) },
-    uL0: { value: C(style.left[0]) }, uL1: { value: C(style.left[1]) }, uL2: { value: C(style.left[2]) }, uL3: { value: C(style.left[3]) } };
+    uL0: { value: C(style.left[0]) }, uL1: { value: C(style.left[1]) }, uL2: { value: C(style.left[2]) }, uL3: { value: C(style.left[3]) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
   const notes = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: noteU, vertexShader: NOTE_VERT, fragmentShader: NOTE_FRAG,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: true }));
   notes.frustumCulled = false; notes.renderOrder = 3; notes.visible = !combined || !!opts.bars;
   scene.add(notes);
+  // ---- or the same notes as jellyfish (opts.noteLook 'jelly'; JELLY): the bell's width, kept clear of the notes struck
+  // with it, and the plankton round them
+  const notesOn = notes.visible;
+  att('iJW', (n, i) => {
+    let gap = Infinity;
+    for (let j = i - 1; j >= 0 && list[j].onset > n.onset - JELLY.chord; j--) if (list[j].pitch !== n.pitch) gap = Math.min(gap, Math.abs(KX[list[j].pitch] - KX[n.pitch]));
+    for (let j = i + 1; j < list.length && list[j].onset < n.onset + JELLY.chord; j++) if (list[j].pitch !== n.pitch) gap = Math.min(gap, Math.abs(KX[list[j].pitch] - KX[n.pitch]));
+    const v = n.vel ?? 0.7, sh = Math.min(1, Math.max(0, (n.dur - 0.06) / 0.29));
+    const w = JELLY.w[isBlack(n.pitch) ? 1 : 0] * (JELLY.vel[0] + (JELLY.vel[1] - JELLY.vel[0]) * v) * (JELLY.short[0] + (JELLY.short[1] - JELLY.short[0]) * sh * sh * (3 - 2 * sh));
+    return Math.max(JELLY.min, Math.min(w, gap * JELLY.gap));
+  });
+  const handLin = (h) => { const c = new THREE.Color(h); return c.multiplyScalar(1 / Math.max(c.r, c.g, c.b, 1e-4)); };   // (at full strength)
+  const jellyU = { uTime: noteU.uTime, uSpeed: noteU.uSpeed, uTop: noteU.uTop, uGain: noteU.uGain, uUp: noteU.uUp, uN: noteU.uN, uBase: noteU.uBase,
+    uHandR: { value: handLin(opts.handColors?.[0] || style.right[2]) }, uHandL: { value: handLin(opts.handColors?.[1] || style.left[2]) },
+    uWarm: { value: C(JELLY.warm) }, uDeep: { value: C(JELLY.deep) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
+  const premul = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+  const jelly = new THREE.Mesh(geo, new THREE.ShaderMaterial({ defines: {}, uniforms: jellyU, vertexShader: JELLY_VERT, fragmentShader: JELLY_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...premul }));
+  jelly.frustumCulled = false; jelly.renderOrder = 3;
+  scene.add(jelly);
+  const pg = new THREE.InstancedBufferGeometry(), pq = new THREE.PlaneGeometry(1, 1);
+  pg.index = pq.index; pg.setAttribute('position', pq.getAttribute('position'));
+  { const a = new Float32Array(JELLY.plankton * 4); for (let i = 0; i < JELLY.plankton; i++) for (let k = 0; k < 4; k++) a[i * 4 + k] = rnd(i + 0.5, k * 13.7 + 2.1); pg.setAttribute('iS', new THREE.InstancedBufferAttribute(a, 4)); }
+  pg.instanceCount = JELLY.plankton;
+  const plU = { uTime: noteU.uTime, uTop: noteU.uTop, uGain: noteU.uGain, uUp: noteU.uUp, uN: noteU.uN, uBase: noteU.uBase, uHandR: jellyU.uHandR, uHandL: jellyU.uHandL,
+    uX0: { value: x0 - 6 }, uXW: { value: width + 12 }, uB: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uK: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
+  const plankton = new THREE.Mesh(pg, new THREE.ShaderMaterial({ uniforms: plU, vertexShader: PLANKTON_VERT, fragmentShader: PLANKTON_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...premul }));
+  plankton.frustumCulled = false; plankton.renderOrder = 2;
+  scene.add(plankton);
+  let noteLook = NOTE_LOOKS.includes(opts.noteLook) ? opts.noteLook : 'bars';
+  const setNoteLook = (v) => {
+    noteLook = NOTE_LOOKS.includes(v) ? v : 'bars';
+    notes.visible = notesOn && noteLook === 'bars'; jelly.visible = plankton.visible = notesOn && noteLook !== 'bars';
+    const rise = noteLook === 'rise';   // (the same shader, RISE defined)
+    if (!!jelly.material.defines.RISE !== rise) { if (rise) jelly.material.defines.RISE = 1; else delete jelly.material.defines.RISE; jelly.material.needsUpdate = true; }
+  };
+  setNoteLook(noteLook);
 
   // ---- flares where the notes meet the keys, and embers
   const flareMat = new THREE.SpriteMaterial({ map: dot, color: '#ffb060', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -336,18 +651,20 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const pedal = piece ? [...(piece.pedal || [])].sort((a, b) => a.time - b.time) : [];
   const pedalAt = (t) => { let d = false; for (const p of pedal) { if (p.time > t) break; d = p.down; } return d; };
   const handCol = opts.handColors ? opts.handColors.map((c) => new THREE.Color(c)) : [C(style.right[2]), C(style.left[2])];
-  // In "Sheet music + hands" a pressing fingertip glows in its hand's own colour, as its key does (in the Keys picture,
-  // amber, the molten glass's), and glass hands let a little less through (GLASS_COMB), so over the dark floor their
+  // A pressing fingertip glows in its hand's own colour, as its key does, and in "Sheet music + hands" glass hands let a little less through (GLASS_COMB), so over the dark floor their
   // backs and wrists stay pale glass rather than dark. In the Keys picture, whose bloom would blow its white out,
   // porcelain is a little greyer (PORC_KEYS). Again after each change of look, which makes the materials anew.
   let handLook = opts.handLook || 'skin';
+  // the light (opts.light: 'room', the default, or 'side', SIDE_LIGHT; opts.lightSide: 'left', the default, or 'right')
+  const light = { side: opts.light === 'side', right: opts.lightSide === 'right' };
+  const SIDE = combined ? SIDE_LIGHT.comb : SIDE_LIGHT.keys;
   const tuneHands = () => {
     if (!handDraw?.meshes) return;
     handDraw.meshes.forEach(({ mesh }, h) => {
+      mesh.material.userData.hotCol?.value.copy(combined ? handCol[h] : lightOf(handCol[h]));   // (a pressing fingertip's glow, and its burst, in its hand's colour)
       if (combined) {
-        mesh.material.userData.hotCol?.value.copy(handCol[h]);
         if (handLook === 'glass') Object.assign(mesh.material, { transmission: GLASS_COMB, envMap: scene.environment, envMapIntensity: GLASS_ENV });
-        else if (handLook === 'skin') Object.assign(mesh.material, { envMap: scene.environment, envMapIntensity: COMB_LIGHT.skinEnv });
+        else if (handLook === 'skin') Object.assign(mesh.material, { envMap: scene.environment, envMapIntensity: light.side ? SIDE.skinEnv : COMB_LIGHT.skinEnv });
       }
       else if (handLook === 'porcelain') mesh.material.color.set(PORC_KEYS);
     });
@@ -412,7 +729,53 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
       U.uHandW.value = W; U.uHandDepth.value = df - dn;
     };
   }
-  const hotCol = C(style.right[3]);
+  // ---- Room light or Side light (SIDE_LIGHT), changed without rebuilding: Room light puts back exactly what was set up
+  // above (room); Side light moves the key light round to one side, low, and takes away the fill
+  const room = { color: keyLight.color.clone(), intensity: keyLight.intensity, pos: keyLight.position.clone(), cam: { ...keyLight.shadow.camera }, ambient: ambient.intensity, env: scene.environmentIntensity,
+    U: FX ? Object.fromEntries(['uKeyTint', 'uRimCol', 'uBounce'].map((k) => [k, FX.uniforms[k].value.clone()]).concat([['uKeyTheta', FX.uniforms.uKeyTheta?.value], ['uRimDirW', RIM_DIR]])) : null };
+  const camKeys = ['left', 'right', 'top', 'bottom', 'near', 'far'], tmpCam = new THREE.OrthographicCamera(), corner = new THREE.Vector3();
+  function applyLight() {
+    const U = FX ? FX.uniforms : null, sx = light.right ? -1 : 1;
+    if (!light.side) {
+      keyLight.color.copy(room.color); keyLight.intensity = room.intensity; keyLight.position.copy(room.pos);
+      for (const k of camKeys) keyLight.shadow.camera[k] = room.cam[k];
+      ambient.intensity = room.ambient; scene.environmentIntensity = room.env;
+      if (U) { for (const k of ['uKeyTint', 'uRimCol', 'uBounce', 'uRimDirW']) U[k].value.copy(room.U[k]); if (U.uKeyTheta) U.uKeyTheta.value = room.U.uKeyTheta; }
+      if (HANDMESH.HAND_FX?.uniforms?.uCavity) HANDMESH.HAND_FX.uniforms.uCavity.value = globalThis.__cavity ?? 0;   // (__cavity: another strength, for testing)
+    } else {
+      const L = new THREE.Vector3(SIDE.dir[0] * sx, SIDE.dir[1], SIDE.dir[2]).normalize();
+      keyLight.color.set(SIDE.color); keyLight.intensity = SIDE.intensity;
+      keyLight.position.copy(keyLight.target.position).addScaledVector(L, 60);
+      // its shadow camera fitted round the whole keyboard as the light now sees it (it looks along the keys)
+      tmpCam.position.copy(keyLight.position); tmpCam.lookAt(keyLight.target.position); tmpCam.updateMatrixWorld();
+      const inv = tmpCam.matrixWorldInverse, b = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+      for (const x of [KX[A0] - 1.5, KX[C8] + 1.5]) for (const y of [-1.6, 1.6]) for (const z of [-1, 8.5]) {
+        corner.set(x, y, z).applyMatrix4(inv);
+        b[0] = Math.min(b[0], corner.x); b[1] = Math.max(b[1], corner.x); b[2] = Math.min(b[2], corner.y); b[3] = Math.max(b[3], corner.y); b[4] = Math.min(b[4], -corner.z); b[5] = Math.max(b[5], -corner.z);
+      }
+      Object.assign(keyLight.shadow.camera, { left: b[0] - 1, right: b[1] + 1, bottom: b[2] - 1, top: b[3] + 1, near: Math.max(0.5, b[4] - 2), far: b[5] + 2 });
+      ambient.intensity = SIDE.ambient; scene.environmentIntensity = SIDE.env;
+      if (U) {
+        U.uKeyTint.value.setRGB(...SIDE.tint); U.uRimCol.value.setRGB(...SIDE.rim); U.uBounce.value.setRGB(...SIDE.bounce);
+        U.uRimDirW.value.set(SIDE.rimDir[0] * sx, SIDE.rimDir[1], SIDE.rimDir[2]).normalize();
+        if (U.uKeyTheta) U.uKeyTheta.value = SIDE.theta;
+      }
+      if (HANDMESH.HAND_FX?.uniforms?.uCavity) HANDMESH.HAND_FX.uniforms.uCavity.value = globalThis.__cavity ?? SIDE.cavity;
+    }
+    keyLight.shadow.camera.updateProjectionMatrix();
+    tuneHands();
+  }
+  // (the hands' material and the shared uniforms are set for this keyboard's light, also when it is Room light: an
+  // earlier keyboard may have left Side light in them)
+  applyLight();
+  // the glowing seam along the back of the keys (the line the notes come down to): gone in Side light, and in Room light
+  // when the "Line above the keys" is switched off (on by default)
+  let lineOn = opts.keyLine !== false;
+  const showSeam = () => { seam.visible = lineOn && !light.side; };
+  showSeam();
+  const setLight = (mode, side) => { light.side = mode === 'side'; light.right = side === 'right'; applyLight(); showSeam(); };
+  const setKeyLine = (on) => { lineOn = on !== false; showSeam(); };
+  let litNow = [];
   // how brightly a played key glows in its hand's colour, for its heat [black, white]: in "Sheet music + hands", where
   // the keys round it lie in the pool's shade, the white keys more, so a played key reads as lit, not merely tinted
   const GLOW = combined ? KEY_GLOW.comb : KEY_GLOW.keys;
@@ -516,11 +879,12 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   POOL_U.uPoolK.value.set(poolK.w, poolK.floor, poolK.peak, poolK.room); POOL_U.uPoolZ.value.set(poolK.back, 4);
 
   let camT = 0; const camDbg = {};
+  let wristZ = PIANO_POS[opts.pianoPos] || PIANO_POS.lower;   // where the bottom edge crosses the hands (Piano position)
   // The camera s back along the picture's bottom ray from the wrist line (WRIST), at x, s chosen so that the keys'
   // front edge (z = FOLLOW.front, on the floor) is `across` white keys wide in the picture.
   function fromWrist(camera, x, across, e, vf, hf) {
-    const be = e + vf, s = (across / (2 * Math.tan(hf)) - WRIST.y * Math.sin(e) - (WRIST.z - FOLLOW.front) * Math.cos(e)) / Math.cos(vf);
-    camera.position.set(x, WRIST.y + s * Math.sin(be), WRIST.z + s * Math.cos(be));
+    const be = e + vf, s = (across / (2 * Math.tan(hf)) - WRIST.y * Math.sin(e) - (wristZ - FOLLOW.front) * Math.cos(e)) / Math.cos(vf);
+    camera.position.set(x, WRIST.y + s * Math.sin(be), wristZ + s * Math.cos(be));
     camera.lookAt(x, camera.position.y - Math.sin(e), camera.position.z - Math.cos(e));
     return s;
   }
@@ -555,11 +919,13 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     const target = combined ? new THREE.Vector3(fx, 0, zT) : new THREE.Vector3(cx, Y0 + (camera.aspect < 1 ? view.up[1] : view.up[0]), 0);
     if (!combined) { // "Keys + hands": the target slid along z (keeping its height) until the bottom ray meets the wrist line
       const be = e + vf, lam = (target.y + Math.sin(e) * dist - WRIST.y) / Math.sin(be);
-      target.z = WRIST.z + lam * Math.cos(be) - dist * Math.cos(e);
+      target.z = wristZ + lam * Math.cos(be) - dist * Math.cos(e);
     }
     camera.position.set(target.x, target.y + Math.sin(e) * dist, target.z + Math.cos(e) * dist);
     camera.lookAt(target);
     }
+    // (a camera of one's own, for testing only: globalThis.__keysCamAt = { pos: [x, y, z], at: [x, y, z] }, e.g. a low side look at the hands)
+    if (globalThis.__keysCamAt) { const C = globalThis.__keysCamAt; camera.position.set(...C.pos); camera.lookAt(...C.at); }
     camera.updateMatrixWorld();
     // The notes fall in a plane leaning back so that it faces the camera: they run straight down the picture.
     const a = view.tilt * Math.PI / 180;
@@ -576,18 +942,29 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
 
   let first = 0; // index of the first note that may still matter (sorted by onset)
   // o.flash, o.powder: how strong the flash and the powder (here the embers) at a struck key are, as multiples of their
-  // usual strength (stage.js, from the Look tab's sliders; 1 by default; 0 none)
+  // usual strength (stage.js, from the Look tab's sliders; 1 by default; 0 none). o.side: Side light's fade into the
+  // dark, drawn here on the lamp's light only ({ right, gamma, dark, from: [a, b], w, h }: stage.js SIDE_FADE; none in
+  // Room light, and in "Sheet music + hands", where stage.js fades the whole picture)
+  const pick = (v) => (combined ? v[0] : v[1]), BG = pick([BURST.glow.comb, BURST.glow.keys]), BT = pick([BURST.tint.comb, BURST.tint.keys]);
+  const litCol = combined ? handCol : handCol.map(lightOf);   // (the light each hand's keys give: lightOf)
+  const tintCol = handCol.map((c) => c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b, 1e-4)));   // (each hand's colour at full strength)
+  const whiteHot = [C(style.right[3]), C(style.left[3])];
   function render(t, camera, o = {}) {
     camT = t;
     placeCamera(camera);
     const FM = Math.max(0, o.flash ?? 1), PM = Math.max(0, o.powder ?? 1);
+    const sd = o.side;
+    SIDE_U.uSideF.value.set(sd ? 1 : 0, sd?.right ? 1 : 0, sd?.gamma ?? 1, sd?.dark ?? 1);
+    if (sd) SIDE_U.uSideG.value.set(sd.from[0], sd.from[1], sd.w || 1, sd.h || 1);
+    if (FX) { FX.uniforms.uTipK.value = BURST.tip * (combined ? 0.6 : 1); FX.uniforms.uFlashSkin.value = combined ? 0.45 : 0.8; }
     POOL_U.uPool.value.fromArray(poolAt(t));
     noteU.uTime.value = t; wallU.uTime.value = t;
     const speed = noteU.uSpeed.value;
     while (first > 0 && list[first - 1].onset + list[first - 1].dur > t - 3) first--;
     while (first < list.length && list[first].onset + Math.max(list[first].dur, 0.1) < t - 3) first++;
     // how hot each key is, from its notes (heat, flares, embers and energy start with the sound, at the onset: a steady
-    // glow while the key is held, and the flash as it is struck, FM times its usual strength); how far
+    // glow while the key is held (hold), and the burst as it is struck (burst: BURST, FM times its usual strength,
+    // stronger for a louder note); heat is the two together); how far
     // down it is comes from the fingers (hands.keyDepth: the key starts down when the fingertip meets it, before the sound,
     // and reaches the bottom at the onset). fb: the depth of keys no finger plays, by the notes' timing ("Keys + hands"
     // only; in "Sheet music + hands" those keys stay up)
@@ -602,10 +979,12 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
       if (age < 0) continue;
       const down = t < off ? 1 : Math.max(0, 1 - (t - off) / 0.09);
       if (!pl) fb.set(n.pitch, Math.max(fb.get(n.pitch) || 0, down));
-      const heat = t < off ? 0.35 + 0.65 * FM * Math.exp(-age / 0.5) : Math.max(0, 0.35 * (1 - (t - off) / 0.6));
-      if (down > 0 || heat > 0) {
-        const cur = press.get(n.pitch) || { down: 0, heat: 0, hand: handOf(n), vel: n.vel ?? 0.7 };
-        cur.down = Math.max(cur.down, down); cur.heat = Math.max(cur.heat, heat * (0.6 + 0.6 * (n.vel ?? 0.7)));
+      const vel = n.vel ?? 0.7;
+      const hold = (t < off ? 0.35 : Math.max(0, 0.35 * (1 - (t - off) / 0.6))) * (0.6 + 0.6 * vel);
+      const burst = FM * burstAt(age) * (BURST.vel[0] + BURST.vel[1] * vel);
+      if (down > 0 || hold > 0 || burst > 0.001) {
+        const cur = press.get(n.pitch) || { down: 0, heat: 0, hold: 0, burst: 0, hand: handOf(n), vel };
+        cur.down = Math.max(cur.down, down); cur.hold = Math.max(cur.hold, hold); cur.burst = Math.max(cur.burst, burst); cur.heat = cur.hold + cur.burst;
         press.set(n.pitch, cur);
       }
       if (age < 1.8) active.push({ n, i, age });
@@ -616,8 +995,12 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
       const k = keys[p], s = press.get(p), m = k.mesh;
       const dn = hands ? Math.max(hands.keyDepth(p, t), fb.get(p) || 0) : fb.get(p) || 0;
       m.rotation.x = dn * (k.black ? KEY_TILT.black : KEY_TILT.white);
-      if (s && s.heat > 0.001) m.material.emissive.copy(handCol[s.hand]).multiplyScalar(s.heat * (k.black ? GLOW[0] : GLOW[1]));
-      else m.material.emissive.setRGB(0, 0, 0);
+      // the key's face lit in its hand's colour: glowing (emissive) and, on a white key, its own colour turned to the hand's
+      const g = k.black ? 0 : 1;
+      if (s && s.heat > 0.001) {
+        m.material.emissive.copy(litCol[s.hand]).multiplyScalar(s.hold * GLOW[g] + s.burst * BG[g]);
+        m.material.color.copy(k.base).lerp(tintCol[s.hand], Math.min(BURST.tintMax, BT[g] * (s.burst + 0.5 * s.hold)));
+      } else { m.material.emissive.setRGB(0, 0, 0); m.material.color.copy(k.base); }
     }
     // flares and the light they throw
     let fi = 0;
@@ -625,15 +1008,43 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     for (const [p, s] of lit) {
       if (fi >= flares.length) break;
       const f = flares[fi++]; f.visible = true;
-      const sz = 0.55 + 1.1 * s.heat;
+      const fh = Math.min(1.6, s.heat), sz = 0.55 + 1.1 * fh;   // (capped: the burst shows on the keys, not as a bigger flare)
       f.position.set(KX[p], base.y + 0.1 * tiltUp.y + 0.45 * tiltN.y, base.z + 0.1 * tiltUp.z + 0.45 * tiltN.z); f.scale.set(sz * 1.5, sz, 1);
-      f.material.color.copy(handCol[s.hand]).lerp(hotCol, 0.15).multiplyScalar(0.3 + 0.75 * s.heat);
+      f.material.color.copy(handCol[s.hand]).lerp(whiteHot[s.hand], 0.15).multiplyScalar(0.3 + 0.75 * fh);
     }
     for (; fi < flares.length; fi++) flares[fi].visible = false;
+    // (the brightest lit keys, for what reflects them: stage.js, float.js)
+    litNow = lit.slice(0, 5).map(([p, s]) => ({ pitch: p, heat: s.heat, color: handCol[s.hand] }));
+    // the plankton's light: the 24 jellyfish nearest the keys (their bells) and the five brightest keys' bursts
+    if (plankton.visible) {
+      const B = plU.uB.value, K = plU.uK.value, top = noteU.uTop.value;
+      let b = 0;
+      if (noteLook === 'rise') {
+        // the youngest jellyfish (the nearest the keys): back from the last note struck
+        let lo = 0, hi = list.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].onset <= t) lo = m + 1; else hi = m; }
+        for (let i = lo - 1; i >= 0 && b < B.length; i--) {
+          const n = list[i], age = t - n.onset;
+          if (age > (top + 3) / (speed * JELLY.rise) + 1) break;
+          const ap = speed * swimJS(age, rnd(i, n.pitch));   // (the note's seed, as iSeed)
+          if (ap > top) continue;
+          B[b++].set(KX[n.pitch], ap + 0.3, (0.35 + 0.35 * (n.vel ?? 0.7)) * (1 + 2 * Math.exp(-age / 0.09)) * Math.min(1, (top - ap) / 2.5), handOf(n));
+        }
+      } else
+      for (let i = first; i < list.length && b < B.length; i++) {
+        const n = list[i], yb = (n.onset - t) * speed;
+        if (yb > top) break;
+        const age = t - n.onset; if (age > 0.25) continue;
+        B[b++].set(KX[n.pitch], Math.max(yb, 0) + 0.3, (0.35 + 0.35 * (n.vel ?? 0.7)) * (age > 0 ? 1 + 2 * Math.exp(-age / 0.08) : 1) * Math.min(1, (top - yb) / 2.5), handOf(n));
+      }
+      for (; b < B.length; b++) B[b].set(0, 0, 0, 0);
+      K.forEach((v, j) => { const h = lit[j]; if (h) v.set(KX[h[0]], 0.3, 0.8 * h[1].burst + 0.15 * h[1].hold, h[1].hand); else v.set(0, 0, 0, 0); });
+    }
+    // the light a lit key throws round it (the five brightest): its held glow's and its burst's (BURST.light, held)
     flashes.forEach((l, i) => {
       const h = lit[i];
-      l.intensity = h ? (combined ? 9 : 3.5) * h[1].heat : 0;
-      if (h) { l.color.copy(handCol[h[1].hand]); if (combined) { l.position.set(KX[h[0]], 2.6, 2.2); l.distance = 9; } else l.position.set(KX[h[0]], Y0 + 1.2, 1.4); }
+      l.intensity = h ? pick(BURST.light) * (pick(BURST.held) * h[1].hold + h[1].burst) * (light.side ? SIDE.flash : 1) : 0;
+      if (h) { l.color.copy(litCol[h[1].hand]); if (combined) { l.position.set(KX[h[0]], 2.6, 2.2); l.distance = 9; } else { l.position.set(KX[h[0]], BURST.y, BURST.z); l.distance = BURST.dist; } }
     });
     // embers: each struck note throws a few, which rise, drift and cool
     const pos = eg.attributes.position.array, col = eg.attributes.color.array;
@@ -649,7 +1060,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
           const x = KX[n.pitch] + vx * age + 0.25 * Math.sin(age * 5 + j), up = vy * age - 0.9 * age * age, out = 0.3 + vz * age;
           pos[e * 3] = x; pos[e * 3 + 1] = base.y + tiltUp.y * up + tiltN.y * out; pos[e * 3 + 2] = base.z + tiltUp.z * up + tiltN.z * out;
           const c = handCol[handOf(n)], fade = (1 - k) ** 1.6 * 1.6;
-          col[e * 3] = (c.r * 0.6 + 0.4) * fade; col[e * 3 + 1] = (c.g * 0.7 + 0.2) * fade; col[e * 3 + 2] = c.b * 0.6 * fade;
+          col[e * 3] = (c.r * 0.75 + 0.2) * fade; col[e * 3 + 1] = (c.g * 0.75 + 0.2) * fade; col[e * 3 + 2] = (c.b * 0.75 + 0.2) * fade;   // (its hand's colour, a little paler: hot)
           e++;
         }
       }
@@ -657,7 +1068,19 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     for (let j = e; j < EMBERS; j++) { pos[j * 3 + 1] = -999; }
     eg.attributes.position.needsUpdate = true; eg.attributes.color.needsUpdate = true;
     eg.setDrawRange(0, Math.max(1, e));
-    if (hands) handDraw.update(hands.pose(t));
+    if (hands) {
+      const P = hands.pose(t);
+      handDraw.update(P);
+      // the burst of the key each fingertip is on lights that fingertip (its hand's keys only, within half a key of it)
+      handDraw.meshes?.forEach(({ mesh }, h) => {
+        const tb = mesh.material.userData.tipB?.value; if (!tb || !P[h]) return;
+        for (let f = 0; f < 5; f++) {
+          const tip = P[h].joints[f][3]; let b = 0;
+          for (const [p, s] of press) if (s.hand === h && s.down > 0 && Math.abs(KX[p] - tip.x) < 0.5) b = Math.max(b, s.burst + 0.3 * s.hold);
+          tb[h * 5 + f] = b;
+        }
+      });
+    }
     const pd = pedalAt(t) ? 1 : 0;
     wallU.uPedal.value += (pd - wallU.uPedal.value) * 0.5;
     wallU.uEnergy.value = energy;
@@ -681,5 +1104,5 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   // the dark sleeves over the forearms (skin and porcelain hands), on unless opts.sleeves is false
   const setSleeves = (on) => { HANDMESH.HAND_FX?.setSleeves?.(on !== false); };
   setSleeves(opts.sleeves);
-  return { scene, render, dispose, camDbg, poolAt, backdrop: backU, bloom: [0.55, 0.5, 0.85], setHandLook: (id) => { handLook = id; if (handDraw) { handDraw.setLook(id); tuneHands(); } if (handSun) handSun.shadow.intensity = id === 'glass' ? 0.35 : 1; }, setSleeves, keyPoint, topEdge, place, setFloor, handOf, list, hands, played: (n) => (hands ? hands.played.get(n) || null : { on: n.onset, off: n.onset + n.dur }) };
+  return { scene, render, dispose, camDbg, poolAt, backdrop: backU, bloom: [0.55, 0.5, 0.85], setHandLook: (id) => { handLook = id; if (handDraw) { handDraw.setLook(id); tuneHands(); } if (handSun) handSun.shadow.intensity = id === 'glass' ? 0.35 : 1; }, setSleeves, setLight, setKeyLine, setNoteLook, lit: () => litNow, setPianoPos: (v) => { wristZ = PIANO_POS[v] || PIANO_POS.lower; }, keyPoint, topEdge, place, setFloor, handOf, handColors: () => handCol, list, hands, played: (n) => (hands ? hands.played.get(n) || null : { on: n.onset, off: n.onset + n.dur }) };
 }

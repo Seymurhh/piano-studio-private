@@ -296,6 +296,15 @@ function heldPress(h, f, t) {
 function heldPitch(h, f, t) { const p = heldPress(h, f, t); return p ? p.pitch : -1; }
 // (fingers round 1) how long finger f has been free at t: the shorter of the time since its last release and the time to
 // its next contact (0 while it holds a key)
+// (no-cross round) the key finger f of hand h plays at t: the one it holds, or the next one while it is within ORDER.near s
+// of meeting it (being struck); null when free
+const ORDER = { near: 0.08, gap: 0.2 };
+function playKey(h, f, t) {
+  const pr = plan[h].presses[f]; let lo = 0, hi = pr.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (pStart(pr[m]) <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+  if (k >= 0 && t < pr[k].off) return pr[k];
+  return k + 1 < pr.length && pStart(pr[k + 1]) - t < ORDER.near ? pr[k + 1] : null;
+}
 function freeFor(h, f, t) {
   const pr = plan[h].presses[f]; let lo = 0, hi = pr.length - 1, k = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (pStart(pr[m]) <= t) { k = m; lo = m + 1; } else hi = m - 1; }
@@ -312,14 +321,27 @@ function freeFor(h, f, t) {
 // any longer as free, in a fast passage too. Of the free frames over a cap, those with a finger less than CURL.far s from
 // a key are also reported on their own, freeNearFrames.) The caps are hands.js's curl limit (CFG.curl) plus a tolerance of tol deg: lyrical for
 // --posture lyrical, classical (a little rounder) for classical and for auto (the most Auto blends to), lyrical for
-// legacy. [MCP, PIP, DIP, total] for fingers 2-5; [MCP, IP, -, total] for the thumb.
+// legacy. [MCP, PIP, DIP, total] for fingers 2-5; [MCP, IP, -, total] for the thumb. (Bow, 28 Nov: lyrical free PIP 36 -> 39,
+// DIP 18 -> 20, total 85 -> 90: hands.js's lyrical roundest end 34 -> 37 and a free finger's last joint at least half its middle one.)
 const CURL = {
   tol: 2, near: 0.08, far: 0.2,
-  lyrical: { free: [70, 36, 18, 85], held: [90, 80, 35, 140], thumbFree: [70, 40, 0, 105], thumbHeld: [70, 40, 0, 105] },
+  lyrical: { free: [70, 39, 20, 90], held: [90, 80, 35, 140], thumbFree: [70, 40, 0, 105], thumbHeld: [70, 40, 0, 105] },
   classical: { free: [70, 40, 22, 90], held: [90, 86, 43, 150], thumbFree: [70, 40, 0, 105], thumbHeld: [70, 40, 0, 105] },
 };
 const CURL_CAP = CURL[args.posture === 'classical' || !args.posture || args.posture === 'auto' ? 'classical' : 'lyrical'];
 const STRETCH = { pip: 8, miss: 0.3, spread: 0.3, margin: 0.12, strike: 0.1, restOut: 0.1, rest: [-2.35, -1.12, 0, 1.02, 2.0], of: [{ frames: 0 }, { frames: 0 }] };
+// (finger limits, 28 Nov) each finger's sideways turn at its knuckle, in the hand's own frame (+ toward the little finger),
+// from its relaxed rest direction: the knuckle-to-rest-fingertip line of hands.js (its free rest place, REST across and the
+// posture's natural depth: index -1.4, middle 0, ring 2.6, little 7.2 deg), so the same reference for every revision. The
+// finger's direction is its plane's (the IK bends each finger in one plane through its knuckle and the hand's up axis):
+// the sum of its joints' offsets from the knuckle, across the hand's plane; not taken where it lies within 0.3 of
+// vertical (a finger curled back under itself). lim: [toward the thumb, toward the little finger] (hands.js CFG.side);
+// over: frames more than tol beyond them; converging: two neighbours' directions closer than conv (deg; negative: their
+// lines cross in front of the hand). Free/playing as the curl rows (CURL.near).
+// (MCP round, 28 Nov) a finger's first bone above the back of the hand: MCP flexion (from the metacarpal, as the joint rows)
+// below tol degrees
+const MCPUP = { tol: 0 };
+const SIDE = { ref: [null, -1.4, 0, 2.6, 7.2], lim: [null, [-15, 4], [-8, 8], [-4, 10], [-4, 20]], tol: 1, conv: -1, minH: 0.3 };
 
 // ---- the mesh, skinned the way the graphics card does it
 const { MODEL } = HM; const info = MODEL.info; const NB = info.bones.length; const NV = info.verts;
@@ -516,7 +538,7 @@ if (args.at) {
         let low = Infinity, lx = 0; for (let i = 0; i < s.n; i++) if (s.out[i * 3 + 1] < low) { low = s.out[i * 3 + 1]; lx = s.out[i * 3]; }
         let gap = '';
         if (held >= 0) { const kd = keyDims(held), a = downAt(held, t) * kd.ang; let mn = Infinity; for (let i = 0; i < s.n; i++) mn = Math.min(mn, (s.out[i * 3 + 1] - kd.top) * Math.cos(a) + s.out[i * 3 + 2] * Math.sin(a)); gap = ` gap ${mn.toFixed(3)} key ${padToKey(h, f, held, t).toFixed(2)}`; }
-        const A = ang[f], angs = f === 0 ? `MCP ${A.mcp.toFixed(0)} IP ${A.ip.toFixed(0)}` : `MCP ${A.mcp.toFixed(0)} PIP ${A.pip.toFixed(0)} DIP ${A.dip.toFixed(0)} side ${(A.abd - REST_ANG[f].abd).toFixed(0)}`;
+        const A = ang[f], angs = f === 0 ? `MCP ${A.mcp.toFixed(0)} IP ${A.ip.toFixed(0)}` : `MCP ${A.mcp.toFixed(0)} PIP ${A.pip.toFixed(0)} DIP ${A.dip.toFixed(0)} side ${(A.abd - REST_ANG[f].abd).toFixed(0)} rest-side ${(() => { const j = Ph.joints[f].map((q) => handPt(Ph.toHand, q)), vx = j[1][0] + j[2][0] + j[3][0] - 3 * j[0][0], vz = j[1][2] + j[2][2] + j[3][2] - 3 * j[0][2]; return (Math.atan2(vx, -vz) * DEG - SIDE.ref[f]).toFixed(0); })()}`;
         console.log(`    ${fname(h, f)} ${held >= 0 ? `holds ${pname(held).padEnd(4)}` : 'free      '} tip ${f2(tip)} target ${tgt ? f2(tgt) : '-'} miss ${tgt ? dist3(tgt, tip).toFixed(3) : '-'}  pad low y ${low.toFixed(2)} at x ${lx.toFixed(2)}${gap}  ${angs}`);
       }
     }
@@ -661,13 +683,15 @@ const N = Math.max(0, Math.floor((TO - FROM) * FPS) + 1);
 const series = [0, 1].map(() => ({ O: new Float64Array(N * 3), W: new Float64Array(N * 3), tips: [0, 1, 2, 3, 4].map(() => new Float64Array(N * 3)) }));
 const plaus = [0, 1].map(() => ({
   ikAll: [], ikFrames: 0, ikByF: [[], [], [], [], []], abdByF: [[], [], [], [], []],
+  side: { free: [[], [], [], [], []], play: [[], [], [], [], []], overFree: [0, 0, 0, 0, 0], overPlay: [0, 0, 0, 0, 0], overFrames: 0, overNear: 0, overStrike: 0, overHeld: 0, conv: [0, 0, 0], convFrames: 0, convWorst: 0, convPlayFrames: 0 },
   joints: { mcp: { out: 0, hyper: 0, worst: 0 }, pip: { out: 0, hyper: 0, worst: 0 }, dip: { out: 0, hyper: 0, worst: 0 }, abd: { out: 0, worst: 0 }, tmcp: { out: 0, hyper: 0, worst: 0 }, tip: { out: 0, hyper: 0, worst: 0 }, cmc: { out: 0, worst: 0 } },
-  fingerFrames: 0, crossFrames: 0, crossMax: 0, fingerOverlapFrames: 0, fingerOverlapMax: 0, thumbOverlapFrames: 0, thumbOverlapMax: 0,
+  orderFrames: 0, orderHeld: 0, orderWorst: 0, mcpUp: { frames: 0, free: 0, play: 0, worst: 0 }, fingerFrames: 0, crossFrames: 0, crossMax: 0, crossFreeFrames: 0, crossFreeMax: 0, fingerOverlapFrames: 0, fingerOverlapMax: 0, thumbOverlapFrames: 0, thumbOverlapMax: 0,
   curl: { free: null, held: null, over: { free: 0, freeNear: 0, held: 0, freeFingers: 0, heldFingers: 0, byFinger: [0, 0, 0, 0, 0], byJoint: { free: [0, 0, 0, 0], held: [0, 0, 0, 0] }, worst: new Map() } },
   stretch: { frames: 0, straight: 0, spread: 0, when: [0, 0, 0], byFinger: [0, 0, 0, 0, 0], worst: new Map(), held: 0, heldByFinger: [0, 0, 0, 0, 0] },
   keyPenFrames: 0, keyPenMax: 0, keyPenRoundFrames: 0, keyPenRoundMax: 0, keyPenHeldByOther: 0, railFrames: 0, railMax: 0, bedFrames: 0, bedMax: 0, backFrames: 0, backMax: 0,
 }));
 for (const Q of plaus) for (const k of ['free', 'held']) Q.curl[k] = [0, 1].map(() => ({ mcp: [], pip: [], dip: [], tot: [] }));   // [thumb, fingers 2-5]
+for (const Q of plaus) Q.curlByF = ['free', 'held'].map(() => [0, 1, 2, 3, 4].map(() => ({ mcp: [], pip: [], dip: [] })));   // (arch round) per finger 2-5, [free, playing]
 let handsOverlapFrames = 0, handsOverlapMax = 0;
 // (S4 fix) keys down with no fingertip on them: at every frame a press holds its key (tc to off: the key goes down,
 // stays down and is lit), the distance from its finger's pad (the vertices weighted mostly to the last bone) to the
@@ -724,10 +748,28 @@ for (let i = 0; i < N; i++) {
     const jh = Ph.joints.map((j) => j.map((q) => handPt(Ph.toHand, q)));
     const ang = anglesOf(jh), R = TH.range, J = Q.joints;
     const chk = (name, v, rg, f, label) => { const o = rangeOut(v, rg); if (o) { J[name].out++; if (o < 0 && 'hyper' in J[name]) J[name].hyper++; if (Math.abs(o) > Math.abs(J[name].worst)) J[name].worst = r3(o, 1); flag('joint', h, f, t, 1 + Math.abs(o) / 10, `${fname(h, f)}: ${label} ${v.toFixed(0)} deg (natural ${rg[0]}..${rg[1]})`); } };
+    // (no-cross round) playing fingers 2-5 out of order across the keys: two fingers on (or within ORDER.near s of) their
+    // keys whose keys are not in the fingers' order (index, middle, ring, little from the thumb's side) by ORDER.gap
+    {
+      const sd = plan[h].side ?? (h ? -1 : 1), pk = [null, null, null, null, null];
+      for (let f = 1; f < 5; f++) pk[f] = playKey(h, f, t);
+      let bad = 0, bf = -1, bg = -1, both = false;
+      for (let f = 1; f < 5; f++) for (let g = f + 1; g < 5; g++) {
+        if (!pk[f] || !pk[g] || pk[f].pitch === pk[g].pitch) continue;     // (a finger change on one key is not out of order)
+        const e = ORDER.gap - sd * (KX[pk[g].pitch] - KX[pk[f].pitch]);
+        if (e > bad) { bad = e; bf = f; bg = g; both = t < pk[f].off && t < pk[g].off && pStart(pk[f]) <= t && pStart(pk[g]) <= t; }
+      }
+      if (bad > 0) { Q.orderFrames++; if (both) Q.orderHeld++; Q.orderWorst = Math.max(Q.orderWorst, bad - ORDER.gap); flag('order', h, bf, t, 2 + bad, `${fname(h, bf)}/${fname(h, bg)}: playing out of order (${pk[bf].pitch} / ${pk[bg].pitch})${both ? ', both on their keys' : ''}`); }
+    }
     let cr = 0, crF = -1;
     for (let f = 1; f < 4; f++) { const c = jh[f][3][0] - jh[f + 1][3][0]; if (c > cr) { cr = c; crF = f; } }
     if (cr > 0.1) { Q.crossFrames++; flag('crossed', h, crF, t, 1 + cr / 0.2, `${fname(h, crF)}/${fname(h, crF + 1)}: fingertips crossed by ${cr.toFixed(2)} across the hand`); }
     Q.crossMax = Math.max(Q.crossMax, cr);
+    // (liveliness) ... the same among pairs with a free finger (holding no key) in them: the order the free fingers keep
+    let crf = 0;
+    for (let f = 1; f < 4; f++) { if (heldPress(h, f, t) && heldPress(h, f + 1, t)) continue; crf = Math.max(crf, jh[f][3][0] - jh[f + 1][3][0]); }
+    if (crf > 0.1) Q.crossFreeFrames++;
+    Q.crossFreeMax = Math.max(Q.crossFreeMax, crf);
     for (let f = 0; f < 5; f++) {
       Q.fingerFrames++;
       const A = ang[f];
@@ -741,6 +783,34 @@ for (let i = 0; i < N; i++) {
         if (Math.abs(ab) > R.abd) { J.abd.out++; if (Math.abs(ab) - R.abd > J.abd.worst) J.abd.worst = r3(Math.abs(ab) - R.abd, 1); flag('joint', h, f, t, 1 + (Math.abs(ab) - R.abd) / 10, `${fname(h, f)}: finger turned ${ab.toFixed(0)} deg sideways at the knuckle (natural +-${R.abd})`); }
       }
     }
+    // (finger limits) sideways turn at the knuckle from rest, and neighbours converging
+    {
+      const SQ = Q.side, yw = [null, null, null, null, null], play = [false, false, false, false, false];
+      let over = false;
+      for (let f = 1; f < 5; f++) {
+        const j = jh[f], vx = j[1][0] + j[2][0] + j[3][0] - 3 * j[0][0], vz = j[1][2] + j[2][2] + j[3][2] - 3 * j[0][2], hl = Math.hypot(vx, vz);
+        const sumL = dist3(j[1], j[0]) + dist3(j[2], j[0]) + dist3(j[3], j[0]);
+        if (hl < SIDE.minH * sumL) continue;
+        yw[f] = Math.atan2(vx, -vz) * DEG;
+        const a = yw[f] - SIDE.ref[f], pl = freeFor(h, f, t) < CURL.near, L = SIDE.lim[f];
+        play[f] = pl;
+        (pl ? SQ.play : SQ.free)[f].push(a);
+        const e = Math.max(L[0] - a, a - L[1]) - SIDE.tol;
+        if (e > 0) {
+          over = true; (pl ? SQ.overPlay : SQ.overFree)[f]++;
+          if (pl) { const hp = heldPress(h, f, t); if (!hp) SQ.overNear++; else if (t < (hp.onKey ?? hp.on) + 0.05) SQ.overStrike++; else SQ.overHeld++; }
+          flag('side', h, f, t, 1 + e / 5, `${fname(h, f)} ${pl ? 'playing' : 'free'}: turned ${a.toFixed(0)} deg sideways at the knuckle (limits ${L[0]}..+${L[1]})`);
+        }
+      }
+      if (over) SQ.overFrames++;
+      let cw = Infinity, cf = -1;
+      for (let f = 1; f < 4; f++) { if (yw[f] == null || yw[f + 1] == null) continue; const c = yw[f + 1] - yw[f]; if (c < SIDE.conv) SQ.conv[f - 1]++; if (c < cw) { cw = c; cf = f; } }
+      if (cw < SIDE.conv) {
+        SQ.convFrames++; if (play[cf] && play[cf + 1]) SQ.convPlayFrames++;
+        flag('converge', h, cf, t, 1 + (SIDE.conv - cw) / 5, `${fname(h, cf)}/${fname(h, cf + 1)}: neighbours converge, ${cw.toFixed(0)} deg between them`);
+      }
+      if (cw < SQ.convWorst) SQ.convWorst = cw;
+    }
     // (curl round) how curled each finger is, free and on its key, and whether a joint or the total is over its cap
     {
       const C = Q.curl, O = C.over;
@@ -749,6 +819,7 @@ for (let i = 0; i < N; i++) {
         const A = ang[f], ff = freeFor(h, f, t), held = ff < CURL.near, j = f ? [A.mcp, A.pip, A.dip] : [A.mcp, A.ip, 0], tot = j[0] + j[1] + j[2];
         const B = C[held ? 'held' : 'free'][f ? 1 : 0];
         B.mcp.push(j[0]); B.pip.push(j[1]); if (f) B.dip.push(j[2]); B.tot.push(tot);
+        if (f) { const P = Q.curlByF[held ? 1 : 0][f]; P.mcp.push(j[0]); P.pip.push(j[1]); P.dip.push(j[2]); }
         if (CURLDUMP) CURLDUMP.push(`${t.toFixed(4)}\t${h}\t${f}\t${held ? 1 : 0}\t${j[0].toFixed(1)}\t${j[1].toFixed(1)}\t${j[2].toFixed(1)}\t${Math.min(ff, 99).toFixed(3)}`);
         const cap = CURL_CAP[f ? (held ? 'held' : 'free') : held ? 'thumbHeld' : 'thumbFree'], v = [j[0], j[1], f ? j[2] : -1e9, tot];
         let worst = 0, wj = -1;
@@ -757,6 +828,13 @@ for (let i = 0; i < N; i++) {
         O.byFinger[f]++; if (held) { oHeld = true; O.heldFingers++; } else { oFree = true; O.freeFingers++; if (ff < CURL.far) oNear = true; }
         const k = Math.round(t * 4) * 2 + h, w = O.worst.get(k);
         if (!w || worst > w.score) O.worst.set(k, { t, score: worst, what: `${fname(h, f)} ${ff === 0 ? 'on its key' : held ? 'near a key' : ff < CURL.far ? 'free, near a key' : 'free'}: ${['MCP', f ? 'PIP' : 'IP', 'DIP', 'total'][wj]} ${v[wj].toFixed(0)} deg (cap ${cap[wj]}; MCP ${j[0].toFixed(0)} ${f ? 'PIP' : 'IP'} ${j[1].toFixed(0)}${f ? ` DIP ${j[2].toFixed(0)}` : ''})` });
+      }
+      // (MCP round) a finger 2-5 whose first bone rises above the back of the hand (MCP flexion below MCPUP.tol): the hump
+      // of a finger rising from its knuckle before it bends down to the keys
+      {
+        let up = 0, uf = -1, fr = false, pl = false;
+        for (let f = 1; f < 5; f++) { const e = MCPUP.tol - ang[f].mcp; if (e > 0) { if (freeFor(h, f, t) < CURL.near) pl = true; else fr = true; if (e > up) { up = e; uf = f; } } }
+        if (up > 0) { const M = Q.mcpUp; M.frames++; if (fr) M.free++; if (pl) M.play++; M.worst = Math.max(M.worst, up - MCPUP.tol); flag('mcpUp', h, uf, t, 1 + up / 10, `${fname(h, uf)}: first bone ${(up - MCPUP.tol).toFixed(0)} deg above the back of the hand (MCP ${ang[uf].mcp.toFixed(0)})`); }
       }
       if (oFree) O.free++;
       if (oNear) O.freeNear++;
@@ -986,6 +1064,28 @@ const moveJolts = [0, 1].map((h) => {
     origin: O, wrist: W, originPlusWristPerMin: r3((O.jolts + W.jolts) / dur * 60, 2),
   };
 });
+// (liveliness, FINAL-SPEC S8) frozen: stretches longer than FROZEN.min s in which the hand origin, or a free fingertip (its
+// tip joint, while its finger holds no key: heldPress), moves slower than FROZEN.v key widths/s (central differences at the
+// harness's fps). FROZEN.v 0.02 u/s is about 0.5 mm/s: a stretch of 0.3 s under it moves less than 0.15 mm, under a
+// pixel in every picture the app makes, so it reads as dead still; FROZEN.v2 (0.05 u/s, about 1.2 mm/s) is a stricter
+// second count.
+const FROZEN = { v: 0.02, v2: 0.05, min: 0.3 };
+function frozenRuns(arr, okAt, v) {
+  const n = arr.length / 3; let runs = 0, run = 0, longest = 0, secs = 0, at = null;
+  const end = (i) => { const d = run / FPS; if (d > FROZEN.min) { runs++; secs += d; if (d > longest) { longest = d; at = FROM + (i - run) / FPS; } } run = 0; };
+  for (let i = 1; i < n - 1; i++) {
+    const sp = Math.hypot(arr[(i + 1) * 3] - arr[(i - 1) * 3], arr[(i + 1) * 3 + 1] - arr[(i - 1) * 3 + 1], arr[(i + 1) * 3 + 2] - arr[(i - 1) * 3 + 2]) * FPS / 2;
+    if (okAt(i) && sp < v) run++; else end(i);
+  }
+  end(n - 1);
+  return { runs, secs: r3(secs, 2), longest: r3(longest, 2), at: at == null ? null : r3(at, 2) };
+}
+const frozen = [FROZEN.v, FROZEN.v2].map((v) => [0, 1].map((h) => {
+  const S = series[h], hand = frozenRuns(S.O, () => true, v);
+  const byFinger = [0, 1, 2, 3, 4].map((f) => frozenRuns(S.tips[f], (i) => !heldPress(h, f, FROM + i / FPS), v));
+  const worstF = byFinger.reduce((b, x, f) => (x.longest > (b ? b.longest : 0) ? { ...x, finger: fname(h, f) } : b), null);
+  return { hand, tips: { runs: byFinger.reduce((s, x) => s + x.runs, 0), secs: r3(byFinger.reduce((s, x) => s + x.secs, 0), 2), longest: worstF ? worstF.longest : 0, at: worstF ? worstF.at : null, finger: worstF ? worstF.finger : null, byFinger } };
+}));
 // fingertip jolts (jerk above TH.joltTip) more than 2 frames from every impact of that finger: tc, onKey, off, off + ride
 const tipJoltsOut = [0, 1].map((h) => {
   const per = [0, 1, 2, 3, 4].map((f) => {
@@ -1016,7 +1116,21 @@ const pSum = (Q) => ({
   sidewaysFromRest: Q.abdByF.map((a, f) => (f === 0 ? null : { p5: r3(pct(a, 0.05), 1), p50: r3(pct(a, 0.5), 1), p95: r3(pct(a, 0.95), 1) })),
   // (percent of the frames of the fingers that have that joint: the thumb's for tmcp, tip, cmc; fingers 2-5 for the others)
   joints: Object.fromEntries(Object.entries(Q.joints).map(([k, v]) => [k, { ...v, pct: r3(100 * v.out / Math.max(1, (Q.fingerFrames / 5) * (['tmcp', 'tip', 'cmc'].includes(k) ? 1 : 4)), 2) }])),
-  crossedFingers: { frames: Q.crossFrames, max: r3(Q.crossMax) },
+  // (finger limits) sideways turn from rest per finger (deg), free and playing, frames over the limits, neighbours converging
+  sideways: { ref: SIDE.ref, limits: SIDE.lim, tol: SIDE.tol,
+    free: Q.side.free.map((a, f) => (f === 0 ? null : a.length ? { n: a.length, p5: r3(pct(a, 0.05), 1), p95: r3(pct(a, 0.95), 1), min: r3(pct(a, 0), 1), max: r3(pct(a, 1), 1) } : { n: 0 })),
+    playing: Q.side.play.map((a, f) => (f === 0 ? null : a.length ? { n: a.length, p5: r3(pct(a, 0.05), 1), p95: r3(pct(a, 0.95), 1), min: r3(pct(a, 0), 1), max: r3(pct(a, 1), 1) } : { n: 0 })),
+    overFree: Q.side.overFree, overPlaying: Q.side.overPlay, overFrames: Q.side.overFrames,
+    // (the playing frames over the limits: in the air within CURL.near of a key, on the key up to 0.05 s after it reached the bottom, held later)
+    overPlayingWhen: { near: Q.side.overNear, strike: Q.side.overStrike, held: Q.side.overHeld },
+    converging: { frames: Q.side.convFrames, playingFrames: Q.side.convPlayFrames, byPair: Q.side.conv, worst: Q.side.convWorst === 0 ? 0 : r3(Q.side.convWorst, 1) } },
+  // (no-cross round) frames with two playing fingers 2-5 out of order across the keys (held: both on their keys), worst overlap in key widths
+  // (MCP round) hand-frames with a finger 2-5's first bone above the back of the hand (free / playing), worst degrees above
+  mcpAbove: { frames: Q.mcpUp.frames, free: Q.mcpUp.free, playing: Q.mcpUp.play, worst: r3(Q.mcpUp.worst, 1) },
+  // (arch round) per finger 2-5 (index first), free and playing: the median MCP, PIP and DIP flexion (deg)
+  archByFinger: ['free', 'playing'].map((k, i) => [k, [1, 2, 3, 4].map((f) => { const P = Q.curlByF[i][f], md = (a) => (a.length ? r3(stats(a, 1).p50, 1) : null); return { mcp: md(P.mcp), pip: md(P.pip), dip: md(P.dip) }; })]).reduce((o, [k, v]) => ((o[k] = v), o), {}),
+  playingOutOfOrder: { frames: Q.orderFrames, held: Q.orderHeld, worst: r3(Q.orderWorst) },
+  crossedFingers: { frames: Q.crossFrames, max: r3(Q.crossMax), freeFrames: Q.crossFreeFrames, freeMax: r3(Q.crossFreeMax) },
   fingerOverlap: { frames: Q.fingerOverlapFrames, max: r3(Q.fingerOverlapMax) },
   thumbOverlap: { frames: Q.thumbOverlapFrames, max: r3(Q.thumbOverlapMax) },
   keyPenetration: { frames: Q.keyPenFrames, max: r3(Q.keyPenMax), framesInKeyHeldByAnother: Q.keyPenHeldByOther },
@@ -1094,6 +1208,12 @@ const rng = (a, d = 2) => (a.length ? { p1: r3(pct(a, 0.01), d), p99: r3(pct(a, 
 const poseRanges = { perHand: poseRg.map((R) => ({ rollDeg: rng(R.roll), pitchDeg: rng(R.pitch), ulnarDeg: rng(R.ulnar), fan: rng(R.fan, 3), yawDeg: rng(R.yaw) })) };
 let handsStats = null;
 try { handsStats = hands.stats == null ? null : JSON.parse(JSON.stringify(hands.stats)); } catch (e) { handsStats = { error: String(e.message || e) }; }
+// (finger limits) the worst sideways turns and converging neighbours on their own, at least 0.25 s apart
+const worstSide = [];
+for (const e of events.filter((x) => x.kind === 'side' || x.kind === 'converge')) if (worstSide.length < TOP && !worstSide.some((w) => Math.abs(w.t - e.t) < 0.25)) worstSide.push(e);
+// (no-cross round) the worst moments of playing fingers out of order, at least 0.25 s apart
+const worstOrder = [];
+for (const e of events.filter((x) => x.kind === 'order')) if (worstOrder.length < TOP && !worstOrder.some((w) => Math.abs(w.t - e.t) < 0.25)) worstOrder.push(e);
 // worst moments of the version-2 kinds, chosen the same way as the version-1 list
 eventsNew.sort((a, b) => b.score - a.score);
 const worstNew = [];
@@ -1152,7 +1272,10 @@ const out = {
   pressesOutsideWindowWhite,
   keyNoFinger,
   poseRanges,
+  frozen: { threshold: FROZEN, perHand: frozen[0], strict: frozen[1] },
   worstNew: worstNew.map((e) => ({ t: r3(e.t), kind: e.kind, hand: e.hand < 0 ? 'both' : HN[e.hand], finger: e.finger, what: e.what, score: r3(e.score, 2), frames: e.frames })),
+  worstOrder: worstOrder.map((e) => ({ t: r3(e.t), hand: HN[e.hand], finger: e.finger, what: e.what, frames: e.frames })),
+  worstSide: worstSide.map((e) => ({ t: r3(e.t), kind: e.kind, hand: HN[e.hand], finger: e.finger, what: e.what, score: r3(e.score, 2), frames: e.frames })),
   worstNewTimes: worstNew.map((e) => r3(e.t, 2)).sort((a, b) => a - b).join(','),
   byKindNew,
 };
@@ -1180,7 +1303,23 @@ for (const [k, lab] of [['origin', 'hand origin'], ['wrist', 'wrist'], ['tips', 
 row('joints out of range (finger-frames)', ps.map((p) => Object.values(p.joints).reduce((s, j) => s + j.out, 0)));
 row('  hyperextended (MCP/PIP/DIP/thumb)', ps.map((p) => `${p.joints.mcp.hyper}/${p.joints.pip.hyper}/${p.joints.dip.hyper}/${p.joints.tmcp.hyper + p.joints.tip.hyper}`));
 row('  sideways at knuckle / thumb CMC', ps.map((p) => `${p.joints.abd.out}/${p.joints.cmc.out}`));
+row('MCP above the hand plane (frames free/playing / worst deg)', ps.map((p) => (p.mcpAbove ? `${p.mcpAbove.frames} ${p.mcpAbove.free}/${p.mcpAbove.playing} / ${p.mcpAbove.worst}` : '-')));
+row('median MCP 2-5 free (index..little)', ps.map((p) => p.archByFinger.free.map((x) => x.mcp == null ? '-' : x.mcp.toFixed(0)).join('/')));
+row('median MCP 2-5 playing', ps.map((p) => p.archByFinger.playing.map((x) => x.mcp == null ? '-' : x.mcp.toFixed(0)).join('/')));
+row('median PIP 2-5 free / playing', ps.map((p) => `${p.archByFinger.free.map((x) => x.pip == null ? '-' : x.pip.toFixed(0)).join('/')} ${p.archByFinger.playing.map((x) => x.pip == null ? '-' : x.pip.toFixed(0)).join('/')}`));
+row('playing fingers 2-5 out of order (frames (both held) / worst)', ps.map((p) => (p.playingOutOfOrder ? `${p.playingOutOfOrder.frames} (${p.playingOutOfOrder.held}) / ${p.playingOutOfOrder.worst}` : '-')));
 row('crossed fingertips frames / max', ps.map((p) => `${p.crossedFingers.frames}/${p.crossedFingers.max}`));
+row('  ... with a free finger frames / max', ps.map((p) => `${p.crossedFingers.freeFrames}/${p.crossedFingers.freeMax}`));
+{
+  const sv = (S) => (S && S.n ? `${S.p5}/${S.p95} [${S.min}/${S.max}]` : '-');
+  for (let f = 1; f < 5; f++) {
+    row(`sideways ${['', 'index', 'middle', 'ring', 'little'][f]} ${SIDE.lim[f][0]}..+${SIDE.lim[f][1]}: free p5/p95 [min/max] over`, ps.map((p) => `${sv(p.sideways.free[f])} ${p.sideways.overFree[f]}`));
+    row(`  ... playing p5/p95 [min/max] over`, ps.map((p) => `${sv(p.sideways.playing[f])} ${p.sideways.overPlaying[f]}`));
+  }
+  row('sideways over limits (frames)', ps.map((p) => p.sideways.overFrames));
+  row('  playing finger-frames: near/strike/held', ps.map((p) => `${p.sideways.overPlayingWhen.near}/${p.sideways.overPlayingWhen.strike}/${p.sideways.overPlayingWhen.held}`));
+  row('neighbours converging (frames (playing) / worst deg)', ps.map((p) => `${p.sideways.converging.frames} (${p.sideways.converging.playingFrames}) / ${p.sideways.converging.worst}`));
+}
 row('finger overlap frames / max', ps.map((p) => `${p.fingerOverlap.frames}/${p.fingerOverlap.max}`));
 row('thumb overlap frames / max', ps.map((p) => `${p.thumbOverlap.frames}/${p.thumbOverlap.max}`));
 row('skin in other keys frames / max', ps.map((p) => `${p.keyPenetration.frames}/${p.keyPenetration.max}`));
@@ -1218,6 +1357,10 @@ for (const w of out.worst) console.log(`  ${pad(w.t.toFixed(2), 8)} s  ${w.kind.
   row('  free 2-5 PIP p50/p95/max', out.plausibility.perHand.map((p) => { const s = p.curl.free.fingers.pip; return s.n ? `${s.p50}/${s.p95}/${s.max}` : '-'; }));
   row('  free 2-5 total p50/p95/max', out.plausibility.perHand.map((p) => { const s = p.curl.free.fingers.total; return s.n ? `${s.p50}/${s.p95}/${s.max}` : '-'; }));
   row('  playing 2-5 PIP p50/p95/max', out.plausibility.perHand.map((p) => { const s = p.curl.held.fingers.pip; return s.n ? `${s.p50}/${s.p95}/${s.max}` : '-'; }));
+  const fz = (F) => [...F, { hand: { runs: F[0].hand.runs + F[1].hand.runs }, tips: { runs: F[0].tips.runs + F[1].tips.runs } }].map((x) => `${x.hand.runs}/${x.tips.runs}`);
+  row(`frozen > ${FROZEN.min} s (hand / free fingertips)`, fz(frozen[0]));
+  row(`  ... longest s (hand / tips), < ${FROZEN.v} u/s`, frozen[0].map((x) => `${x.hand.longest}/${x.tips.longest}`));
+  row(`  ... at < ${FROZEN.v2} u/s (hand / tips)`, fz(frozen[1]));
   row(`key down, pad >${NOFINGER} away (frames)`, keyNoFinger.perHand.map((k) => `${k.count} of ${k.presses} (${k.frames})`));
   const rr = (r) => (r ? `${r.p1}/${r.p99}` : '-');
   row('roll p1/p99 (deg)', poseRanges.perHand.map((r) => rr(r.rollDeg)));
@@ -1225,6 +1368,9 @@ for (const w of out.worst) console.log(`  ${pad(w.t.toFixed(2), 8)} s  ${w.kind.
   row('ulnar deviation p1/p99 (deg)', poseRanges.perHand.map((r) => rr(r.ulnarDeg)));
   row('fan p1/p99 (units)', poseRanges.perHand.map((r) => rr(r.fan)));
   console.log(`hands.stats: ${handsStats ? JSON.stringify(handsStats) : '(none)'}`);
+  if (worstOrder.length) { console.log(`\nworst playing out of order:`); for (const w of worstOrder) console.log(`  ${pad(w.t.toFixed(2), 8)} s  ${w.what}${w.frames > 1 ? ` (${w.frames} frames)` : ''}`); }
+  console.log(`\nworst sideways / converging (render with --times ${worstSide.map((e) => r3(e.t, 2)).sort((a, b) => a - b).join(',')}):`);
+  for (const w of worstSide) console.log(`  ${pad(w.t.toFixed(2), 8)} s  ${w.kind.padEnd(10)} ${w.what}${w.frames > 1 ? ` (${w.frames} frames)` : ''}`);
   console.log(`\nworst moments, version 2 kinds (render with --times ${out.worstNewTimes}):`);
   for (const w of out.worstNew) console.log(`  ${pad(w.t.toFixed(2), 8)} s  ${w.kind.padEnd(10)} ${w.what}${w.frames > 1 ? ` (${w.frames} frames)` : ''}`);
 }
