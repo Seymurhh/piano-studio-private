@@ -6,11 +6,19 @@
 //           glowing notes and lit keys round it, and each key's burst lights the haze just above that key in the hand's
 //           colour; the louder onsets and chords send up small, slow swells of it.
 //   river   "Music river": the music just played flows into the dark: each note lets its light go from its key as a
-//           stream of fine powder and soft ink in its hand's colour, drifting away from the lamp, rising and curling
-//           into a slowly turning pool in the dark side where both hands' colours meet and marble, then dimming and
-//           sinking away after 8-15 s (a melody leaves a thread, a chord a puff, a fast run a braid). It is drawn as a
-//           fluid: the grains are drawn out along the flow into continuous wisps and marbled veils, like ink in water.
+//           stream of fine glowing dust in its hand's colour, thrown up a little off the key, then flowing low along
+//           just above the keys away from the lamp into a slowly turning eddy low in the dark side, where both hands'
+//           colours mix; the eddy rises and spreads as it turns, and the dust fades as it drifts up, after 8-15 s
+//           (a melody leaves a thread, a chord a puff, a fast run a braid).
 // Amount: 0 nothing (mist and river), then evenly more to the eye up to rich at 1.
+//   riverrise "Rising river": the same dust and the same low eddy, but each burst of notes (a phrase, or at most a few
+//           seconds of them) feeds an eddy of its own, which then lifts slowly up through the dark while widening, a
+//           rising, opening vortex of dust; a fresh one forms low as the old one rises and fades near the top.
+//   galaxy  "Dust galaxy": the dust flows from the keys to the middle of the dark side and settles into a slowly turning
+//           spiral galaxy: a soft bright core, two arms of glowing dust in both hands' colours (each note's dust a
+//           clump of brighter stars along an arm, spiralling in, the inner parts turning faster), fainter dust between
+//           and a halo of fine grains; it grows and brightens with how much has been played recently, and the beats
+//           brighten its core.
 //   bubbles "Rising bubbles": tiny bubbles of water rising from round and behind the keys through the dark, as in deep
 //           water: mostly minute specks, some small, a rare slightly bigger one; the small ones slow, the bigger ones
 //           faster and wobblier (a gentle zigzag, a slight drift); each a thin bright rim and a glint on the lamp's side
@@ -28,7 +36,7 @@
 // carried from frame to frame) and a video export, which draws its frames out of order, shows what playback shows.
 import * as THREE from '../vendor/three.min.js?v=7';
 
-export const FLOAT_KINDS = ['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'flakes'];
+export const FLOAT_KINDS = ['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'riverrise', 'galaxy', 'flakes'];
 // the choices that are gone (Silk ribbon, Glass drops) and what an old save of them becomes
 export const FLOAT_OLD = { ribbon: 'river', drops: 'mist', smoke: 'mist', marble: 'river', pour: 'river', swirl: 'river' };
 
@@ -42,11 +50,10 @@ export const FLOAT_OLD = { ribbon: 'river', drops: 'mist', smoke: 'mist', marble
 // picture's own light (scene) and the bursts (burst), and its gain; strength: [no fade, complete black] (the less dark
 // the far side, the less of it). river: life, how long a grain lives at most (s); per note, how many grains [at the
 // softest, at the loudest]; pool: where the pool turns (share of the width from the lamp's edge per shape, and of the
-// height between the keys and the top) and its radius (picture heights, at amount 0 and 1); gain per picture; res, the
-// fluid's own picture's height (px, at most), fieldRes, its flow's; step, how far each of the flow's taps reaches (share
-// of the height); fine, the sharp grains on top; amount, its light (k a^pow); lmax, the light it is softly limited to
-// [at amount 0, at 1]; busy, how busy passages are evened out (notes a second within win s, against ref; pow; min, the
-// fewest grains kept). mist amount: its light (k a^pow), how high it hangs (hs: share of the space above the keys, [at
+// height: its middle above the keys as a share of its radius, plus lift) and its radius (picture heights, at amount 0
+// and 1); speed, how fast the dust flows along the keys (picture heights a second); spread and rise, how the eddy
+// widens and lifts as it turns (per second); gain per picture; amount, its light (k a^pow, 1 at 0.5); busy, how busy
+// passages are evened out (notes a second within win s, against ref; pow; min, the fewest grains kept). mist amount: its light (k a^pow), how high it hangs (hs: share of the space above the keys, [at
 // 0, at 1]) and how many threads rise from it (wisps).
 export const FLOAT = {
   fov: 30, region: { keys: { wide: [0.64, 0.975], tall: [0.56, 0.975] }, comb: { wide: [0.74, 0.985], tall: [0.66, 0.985] }, gap: 0.07, top: 0.95 },
@@ -55,9 +62,21 @@ export const FLOAT = {
   reach: { a0: [0.45, 1.0], a1: [0.08, 0.95], comb: 0.1 }, base: [0.0, 0.07], protect: { keys: [0.05, 0.3], comb: [0.95, 1.4] },
   mist: { res: 600, keys: { lamp: 0.16, scene: 0.9, burst: 1.6, gain: 1 }, comb: { lamp: 0.12, scene: 0.35, burst: 1.2, gain: 0.8 }, strength: [0.5, 1],
     amount: { k: 1.75, pow: 0.9, hs: [0.08, 0.16], wisps: 3 } },
-  river: { life: 15, grains: [24, 60], pool: { u: { wide: 0.8, tall: 0.74 }, h: 0.44, r: [0.12, 0.22] }, gain: { keys: 3.5, comb: 2.5 },
-    res: 420, fieldRes: 96, step: 0.0048, fine: 0.6, amount: { k: 2.7, pow: 0.85 }, lmax: [0.25, 0.55],
-    busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
+  river: { life: 15, grains: [24, 60], pool: { u: { wide: 0.8, tall: 0.74 }, h: 0.95, lift: 0.03, r: [0.1, 0.17] }, speed: 0.28, spread: 0.09, rise: 0.014,
+    gain: { keys: 3.5, comb: 2.5 }, amount: { k: 3.4, pow: 0.45 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
+  // the rising river: as the river, and gen (a new eddy after a pause of gap s, or every span s), grow (its radius per
+  // second), lift (how fast it climbs: picture heights at age^pow), rmax (its largest radius, share of the space
+  // above the keys)
+  riverrise: { life: 18, grains: [24, 60], pool: { u: { wide: 0.8, tall: 0.72 }, h: 0.95, lift: 0.03, r: [0.06, 0.1] }, speed: 0.28,
+    gen: { gap: 1.0, span: 5 }, grow: 0.11, climb: { k: 0.026, pow: 1.25, delay: 1.2 }, rmax: 0.32,
+    gain: { keys: 3.5, comb: 2.5 }, amount: { k: 3.4, pow: 0.45 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
+  // the dust galaxy: life (s), where its middle is (share of the width from the lamp's edge per shape; of the height
+  // between the keys and the top), its radius (picture heights, [at amount 0, at 1], times 0.7 .. 1.16 with the recent
+  // music: act, how long that remembers, s), arms, how fast its pattern turns (rad/s), how long dust takes to spiral
+  // in (s), its tilt (how flat it is seen, and turned by)
+  galaxy: { life: 24, grains: [24, 60], mid: { u: { wide: 0.8, tall: 0.74 }, h: 0.45 }, r: [0.16, 0.24], act: 9, arms: 2, omega: 0.05, inT: 11,
+    tilt: { flat: 0.5, turn: -0.22 }, speed: 0.3,
+    gain: { keys: 3.2, comb: 2.3 }, amount: { k: 3.4, pow: 0.45 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
   bubbles: { slots: 2400, gain: { keys: 1.6, comb: 1.1 }, perNote: [3, 16], busy: { win: 3, ref: 3, pow: 0.7, min: 0.25 }, lampFloor: 0.1 },
   flakes: { max: 5000, min: 1600, depth: 11, glint: 130, phase: [0.045, 0.16] },
 };
@@ -248,62 +267,166 @@ void main() {
   gl_FragColor = vec4(c, f.a * uFade);
 }`;
 
-// ---- the music river: every played note lets its light go as a stream of fine powder and soft ink from its key, in
-// its hand's colour; the stream drifts away from the lamp, rising and curling (an approach spiralling in toward the pool:
-// long, low arcs from far keys), into a slowly turning pool in the dark side where the two hands' colours meet and marble,
-// then dims and sinks away after 8-15 s. Each grain's place is a function of its age (t - when it left the key) alone.
-// It is drawn as a fluid: the grains are first laid as soft specks into a smaller picture of their own (uMode 0), which
-// is then drawn out along the flow (RIVER_FIELD: the pool's turning, the pull in toward it, the rise off the keys and a
-// slowly changing curl) twice over (RIVER_LIC), so they run together into continuous wisps and marbled veils, as ink
-// does in water; laid over the picture with a soft glow (RIVER_LAY); and a few of the finest grains are drawn sharp
-// on top (uMode 1), a fine glitter in the ink.
-// aE: when it leaves (s), pitch, hand (0 right, 1 left), velocity; aS: its own seeds (x, y, z) and its note's (w).
+// ---- the music river: every played note lets its light go as a stream of fine glowing dust from its key, in its
+// hand's colour: thrown up a little off the key, it flows low along just above the keys away from the lamp and joins a
+// slowly turning eddy low in the dark side (turning so that its bottom runs on the way the dust came: it is caught in
+// it), which rises and spreads as it turns while the dust fades. Each grain's place is a function of its age (t - when
+// it left the key) alone; its own ring in the eddy, size, brightness and drift (the air's gentle turbulence) make the
+// eddy a cloud of swirling dust, not a neat spiral. In P: from the lamp's edge (x, picture heights) and up (y).
+// aE: when it leaves (s), pitch, hand (0 right, 1 left), light (velocity, evened out in busy passages); aS: its own
+// seeds (x, y, z) and its note's (w).
 const RIVER_VERT = `${COMMON}${NOISE}
 attribute vec4 aE, aS;
-uniform float uT, uKick, uPulse, uAmt, uPx, uPoolR, uLife, uRGain, uMode; uniform vec2 uPool; uniform vec4 uKeyU[32]; uniform vec3 uHandC[2];
+uniform float uT, uKick, uPulse, uAmt, uPx, uPoolR, uLife, uRGain, uSpeed, uSpread, uRise; uniform vec2 uPool; uniform vec4 uKeyU[32]; uniform vec3 uHandC[2];
 varying vec3 vCol; varying float vSoft;
 void main() {
   float a = uT - aE.x;
   int pi = int(aE.y + 0.5);
   float ku = uKeyU[pi / 4][pi - 4 * (pi / 4)];
   float life = uLife * (0.55 + 0.45 * fract(aS.w * 7.13 + aS.y * 0.3));
-  bool soft = aS.x < 0.2;
-  bool off = a < 0.0 || a > life || aS.z > 0.25 + 0.75 * uAmt || ku < -0.5 || (uMode > 0.5 && (soft || aS.y > 0.3 || fract(aS.x * 13.7) > 0.5));
-  vec2 S = vec2(ku * uAspect, uLineY + 0.012), C = uPool, d0 = S - C;
-  float r0 = length(d0), th0 = atan(d0.y, d0.x);
-  // the approach: in about 2-4 s (further from far keys), sweeping clockwise up over the near side into the pool
-  float T1 = 1.8 + 2.4 * clamp(r0 / 1.3, 0.0, 1.0) + 0.9 * fract(aS.w * 3.1);
-  float k = 1.0 - pow(1.0 - clamp(a / T1, 0.0, 1.0), 2.0);
-  float rp = uPoolR * (0.05 + 0.95 * fract(aS.w * 5.7 + 0.08 * aS.x));
-  float r = mix(r0, rp, k) * (1.0 - 0.3 * smoothstep(T1, life, a));
-  float sweep = 1.5 + 0.7 * fract(aS.w * 2.3);
-  float om = (0.3 + 0.25 * fract(aS.w * 9.1)) / (0.35 + 4.0 * r);           // (the pool turns faster within)
-  float th = th0 - sweep * k - (om * max(a - 0.5 * T1, 0.0) + 0.3 * uKick) * k;
-  vec2 pc = vec2(cos(th), sin(th)) * r;
-  pc.y *= mix(1.0, mix(clamp(0.3 / max(r0, 0.01), 0.22, 1.0), 0.75, k), sin(3.14159 * min(k, 1.0)) * 0.8 + 0.2 * k);   // (long arcs kept low; the pool a little flattened)
-  vec2 p = C + pc;
-  // the stream's own wandering (shared by the note's grains: a thread), and each grain's spread about it (wider with age)
+  bool soft = aS.x < 0.14;
+  bool off = a < 0.0 || a > life || aS.z > 0.25 + 0.75 * uAmt || ku < -0.5;
+  float g1 = fract(aS.w * 5.7 + 0.13 * aS.x), g2 = fract(aS.w * 3.1 + 0.37 * aS.y), g3 = fract(aS.x * 3.7 + aS.y * 1.3 + aS.w * 0.7);
+  vec2 S = vec2(ku * uAspect, uLineY + 0.012), C = uPool;
+  // its ring in the eddy (its note's, give or take: a note's dust turns as one curling arc), and where it joins it: at
+  // the bottom (running on away from the lamp), or, from a key beyond the eddy, at the top (running back toward it)
+  float rp = uPoolR * (0.2 + 0.8 * sqrt(fract(aS.w * 8.3 + 0.21))) * (0.8 + 0.4 * g3);
+  float side = S.x <= C.x ? -1.0 : 1.0;
+  vec2 E = C + vec2(0.0, 0.7 * rp * side);
+  float T1 = clamp(abs(E.x - S.x) / (uSpeed * (0.85 + 0.3 * g2)), 0.5, 5.0) + 0.3 * g1;
+  float om = (0.45 + 0.35 * g1) / (0.35 + 5.0 * rp);          // (the eddy turns faster within)
+  vec2 p;
+  if (a < T1) {
+    // the approach: low along the keys, after a little throw up off the key
+    float u = a / T1;
+    p.x = mix(S.x, E.x, 0.7 * u + 0.3 * u * u * (3.0 - 2.0 * u));
+    float throwUp = (0.02 + 0.03 * g1) * sin(3.14159 * min(u * 2.2, 1.0)) * (1.0 - u);
+    p.y = mix(S.y, E.y, smoothstep(0.35, 1.0, u)) + throwUp + 0.005 * sin(u * 8.0 + aS.w * 20.0);
+  } else {
+    // in the eddy: turning (pushed on by the beats), spreading and rising
+    float b = a - T1;
+    float th = (side < 0.0 ? -1.5708 : 1.5708) + om * b + 0.25 * uKick * smoothstep(0.0, 2.0, b);
+    float rr = rp * (1.0 + uSpread * b);
+    vec2 cc = C + vec2(0.01 * b * (g2 - 0.4), uRise * b * (0.7 + 0.6 * g1));
+    p = cc + vec2(cos(th), 0.7 * sin(th)) * rr;
+  }
+  // the air's gentle turbulence: the stream's own wandering (shared by the note's grains: a thread), each grain's own
+  // drift (wider with age: dust), and slow gusts of the air at its place
   float wa = a * 0.3;
-  p += (0.008 + 0.018 * min(a / 4.0, 1.0)) * vec2(snoise(vec2(aS.w * 40.0, wa)), snoise(vec2(aS.w * 40.0 + 17.0, wa)));
-  p += (0.002 + 0.012 * min(a / 5.0, 1.0)) * vec2(snoise(vec2(aS.x * 60.0, a * 0.5)), snoise(vec2(aS.y * 60.0, a * 0.5)));
-  // the end: sinking away, toward the bottom
-  float ts = life - 4.0;
-  p.y -= 0.012 * max(a - ts, 0.0) * max(a - ts, 0.0);
-  float I = aE.w * smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(life - 3.5, life, a)) * (0.22 + 1.1 * exp(-a / 2.2));
-  I *= smoothstep(uLineY - 0.01, uLineY + 0.03, p.y) * (0.8 + 0.4 * uPulse);
+  p += (0.005 + 0.012 * min(a / 4.0, 1.0)) * vec2(snoise(vec2(aS.w * 40.0, wa)), snoise(vec2(aS.w * 40.0 + 17.0, wa)));
+  p += (0.0015 + 0.007 * min(a / 5.0, 1.0)) * vec2(snoise(vec2(aS.x * 60.0, a * 0.45)), snoise(vec2(aS.y * 60.0, a * 0.45)));
+  p += 0.01 * smoothstep(0.5, 3.0, a) * vec2(snoise(p * 4.5 + vec2(0.0, 0.05 * uT)), snoise(p * 4.5 + vec2(31.0, -0.04 * uT)));
+  // its light: bright as it leaves, then a steady glow, fading as it drifts up and at the end; each grain its own
+  // brightness and a slow shimmer
+  float up = max(p.y - C.y, 0.0);
+  float I = aE.w * smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(life - 3.5, life, a)) * (0.25 + 1.0 * exp(-a / 2.4));
+  I *= exp(-up / 0.3) * smoothstep(uLineY - 0.01, uLineY + 0.02, p.y) * (0.8 + 0.4 * uPulse);
+  I *= (0.35 + 1.3 * pow(fract(aS.y * 7.3 + aS.z * 3.1), 2.5)) * (0.75 + 0.25 * sin(a * (1.5 + 3.0 * g2) + aS.x * 40.0));
   vec3 hc = uHandC[int(aE.z + 0.5)];
   vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7)) * I * uRGain;
-  // in the fluid: a soft speck for each grain, and one in five a wide, faint puff of coloured ink (widening with age);
-  // on top: the finest grains, sharp and faint
+  // most are fine grains of light, of many sizes; one in seven a soft, wide, faint puff of coloured light
   vSoft = soft ? 1.0 : 0.0;
-  float px = uMode < 0.5 ? (soft ? (22.0 + 30.0 * aS.y) * (0.7 + 0.6 * min(a / 6.0, 1.0)) : 6.0 + 5.0 * aS.y) : 1.6 + 1.6 * aS.y;
+  float px = soft ? (12.0 + 20.0 * aS.y) * (0.7 + 0.6 * min(a / 6.0, 1.0)) : 1.3 + 3.4 * pow(fract(aS.y * 3.3 + aS.z * 5.1), 2.2);
   px *= uPx;
-  if (soft) vCol *= 0.1; else if (px < 1.6) { vCol *= px * px / 2.56; px = 1.6; }
+  if (soft) vCol *= 0.05; else if (px < 1.6) { vCol *= px * px / 2.56; px = 1.6; }
   gl_PointSize = off ? 0.0 : px;
   vec2 uv = vec2(p.x / uAspect, p.y);
   if (uRight > 0.5) uv.x = 1.0 - uv.x;
   gl_Position = off ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(uv * 2.0 - 1.0, 0.0, 1.0);
 }`;
+// the rising river and the dust galaxy: the river's dust, its turbulence, light, colour and sizes, with their own
+// places (the river's motion swapped out); aG: the rising river's eddy (when it was born, its own seed)
+const RIVER_MOTION = `  vec2 S = vec2(ku * uAspect, uLineY + 0.012), C = uPool;
+  // its ring in the eddy`;
+const RIVER_MOTION_END = `  // the air's gentle turbulence:`;
+const RIVER_UP = `  float up = max(p.y - C.y, 0.0);
+  float I = aE.w * smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(life - 3.5, life, a)) * (0.25 + 1.0 * exp(-a / 2.4));
+  I *= exp(-up / 0.3)`;
+function riverVariant(head, motion, light) {
+  const a = RIVER_VERT.indexOf(RIVER_MOTION), b = RIVER_VERT.indexOf(RIVER_MOTION_END);
+  if (a < 0 || b < 0 || !RIVER_VERT.includes(RIVER_UP)) throw new Error('float.js: the river shader changed');
+  return RIVER_VERT.slice(0, a).replace('varying vec3 vCol;', head + '\nvarying vec3 vCol;') + motion + RIVER_VERT.slice(b).replace(RIVER_UP, light);
+}
+const RISE_VERT = riverVariant(`attribute vec2 aG;
+uniform float uGrow, uClimbK, uClimbP, uClimbD, uRMax, uTop;
+// its eddy, v seconds after it was born: low at first, then lifting ever faster through the dark and widening
+float vR(float v) { return min(uPoolR * (1.0 + uGrow * v), uRMax); }
+vec2 vC(float v) { return vec2(uPool.x + (aG.y - 0.5) * 0.1 + 0.008 * v * (aG.y - 0.35), uLineY + 0.03 + 0.7 * vR(v) + uClimbK * pow(max(v - uClimbD, 0.0), uClimbP)); }`,
+`  vec2 S = vec2(ku * uAspect, uLineY + 0.012);
+  // its ring in its eddy (a share of the eddy's radius; its note's, give or take), and where it joins it, at the eddy's
+  // age then: at the bottom (running on away from the lamp), or, from a key beyond it, at the top
+  float rq = (0.2 + 0.8 * sqrt(fract(aS.w * 8.3 + 0.21))) * (0.8 + 0.4 * g3);
+  float T1 = clamp(abs(vC(0.0).x - S.x) / (uSpeed * (0.85 + 0.3 * g2)), 0.5, 5.0) + 0.3 * g1;
+  float vA = aE.x + T1 - aG.x;
+  vec2 CA = vC(vA);
+  float side = S.x <= CA.x ? -1.0 : 1.0;
+  vec2 E = CA + vec2(0.0, 0.7 * rq * vR(vA) * side);
+  float om = (0.45 + 0.35 * g1) / (0.35 + 5.0 * rq * vR(vA));
+  vec2 p;
+  if (a < T1) {
+    // the approach: low along the keys, after a little throw up off the key, then up into the eddy where it is now
+    float u = a / T1;
+    p.x = mix(S.x, E.x, 0.7 * u + 0.3 * u * u * (3.0 - 2.0 * u));
+    float throwUp = (0.02 + 0.03 * g1) * sin(3.14159 * min(u * 2.2, 1.0)) * (1.0 - u);
+    p.y = mix(S.y, E.y, smoothstep(0.35, 1.0, u)) + throwUp + 0.005 * sin(u * 8.0 + aS.w * 20.0);
+  } else {
+    // in the eddy: turning (pushed on by the beats), the eddy widening and rising with it
+    float b = a - T1, v = uT - aG.x;
+    float th = (side < 0.0 ? -1.5708 : 1.5708) + om * b + 0.25 * uKick * smoothstep(0.0, 2.0, b);
+    p = vC(v) + vec2(cos(th), 0.7 * sin(th)) * rq * vR(v);
+  }
+`,
+`  float hv = (vC(uT - aG.x).y - uLineY) / max(uTop - uLineY, 0.1);   // (how far its eddy has risen)
+  float I = aE.w * smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(life - 3.5, life, a)) * (0.25 + 1.0 * exp(-a / 2.4));
+  I *= (1.0 - smoothstep(0.55, 1.0, hv)) * (1.0 - 0.35 * smoothstep(0.1, 0.6, hv))`);
+const GALAXY_VERT = riverVariant(`uniform float uArms, uOmP, uInT, uFlat, uTurn, uCore;
+// a place in the galaxy (radius, angle) as seen: a disc tilted away, turned a little
+vec2 gal(float r, float th) { vec2 q = vec2(cos(th), uFlat * sin(th)) * r; float c = cos(uTurn), s = sin(uTurn); return uPool + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`,
+`  vec2 S = vec2(ku * uAspect, uLineY + 0.012);
+  float Rg = uPoolR;
+  // where it settles: most on an arm (its note's arm, mostly: a note's dust is a clump of brighter stars), some in the
+  // dust between the arms, some in the halo, the soft puffs in the core and along the arms (a glow)
+  float kind = fract(aS.z * 7.9 + aS.x * 1.7);
+  bool halo = !soft && kind < 0.13, lane = !soft && kind >= 0.13 && kind < 0.3, bulge = soft ? g3 < 0.55 : (kind >= 0.3 && kind < 0.38);
+  float arm = floor(fract(aS.w * 4.7 + (g3 < 0.25 ? aS.x * 3.1 : 0.0)) * uArms);
+  float T1 = clamp(length(uPool - S) / (uSpeed * (0.85 + 0.3 * g2)), 0.6, 5.0) + 0.3 * g1;
+  float tA = aE.x + T1, b = max(a - T1, 0.0);
+  float rIn = Rg * (0.3 + 0.8 * fract(aS.w * 8.3 + 0.21)) * (0.9 + 0.2 * g3);
+  float rc = Rg * 0.05;
+  float r, th;
+  if (halo) {
+    // the halo: fine grains all round, turning slowly, the inner ones faster
+    r = Rg * (0.1 + 1.15 * sqrt(fract(aS.y * 5.3 + aS.x * 2.1)));
+    float w0 = 0.35 / (0.4 + r / Rg);
+    th = 6.2832 * fract(aS.x * 9.1 + aS.w) + w0 * b + uOmP * tA;
+  } else if (bulge) {
+    // the core: a dense, bright bulge
+    r = Rg * (0.02 + 0.2 * pow(fract(aS.y * 3.7 + aS.x * 1.3), 1.5));
+    th = 6.2832 * fract(aS.x * 5.3 + aS.w * 2.0) + 0.9 * b + uOmP * tA;
+  } else {
+    // on an arm: a logarithmic spiral turning slowly as a whole, the dust spiralling in along it (so faster within)
+    r = rc + (rIn - rc) * exp(-b / uInT);
+    float wid = (lane ? 0.55 : 0.16) * (fract(aS.x * 13.1 + aS.y * 2.7) - 0.5) * (0.6 + 0.8 * r / Rg);
+    th = arm * 6.2832 / uArms + log(r / Rg) / 0.42 + uOmP * (tA + b) + wid + (lane ? 1.4 : 0.0);
+    r *= 1.0 + (lane ? 0.25 : 0.1) * (fract(aS.y * 11.3) - 0.5);
+  }
+  // (all at b, its time in the galaxy, 0 until it arrives: so on the way it heads for where it will join)
+  vec2 E = gal(r, th), p;
+  if (a < T1) {
+    // the approach: low along the keys, after a little throw up off the key, then curving up into the galaxy
+    float u = a / T1;
+    p.x = mix(S.x, E.x, 0.7 * u + 0.3 * u * u * (3.0 - 2.0 * u));
+    float throwUp = (0.02 + 0.03 * g1) * sin(3.14159 * min(u * 2.2, 1.0)) * (1.0 - u);
+    p.y = mix(S.y, E.y, smoothstep(0.3, 1.0, u)) + throwUp + 0.005 * sin(u * 8.0 + aS.w * 20.0);
+  } else {
+    p = gal(r, th);
+  }
+`,
+`  float core = exp(-r / (0.12 * Rg));
+  float I = aE.w * smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(life - 6.0, life, a)) * (0.3 + 0.9 * exp(-a / 2.4));
+  I *= (halo ? 0.45 : lane ? 0.55 : soft && !bulge ? 0.45 : 1.0) * (1.0 + uCore * core)`).replace('vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7))',
+  'vCol = mix(mix(hc, vec3(1.0, 0.93, 0.82), 0.6 * core), vec3(1.0), 0.55 * exp(-a / 0.7))');   // (the core a warm white)
+if (!GALAXY_VERT.includes('vec3(1.0, 0.93, 0.82)')) throw new Error('float.js: the river shader changed');
 const RIVER_FRAG = `
 varying vec3 vCol; varying float vSoft;
 void main() {
@@ -311,55 +434,6 @@ void main() {
   if (d2 > 1.0) discard;
   float g = vSoft > 0.5 ? exp(-d2 * 2.5) * (1.0 - d2) : exp(-d2 * 3.0) * (1.0 - d2);
   gl_FragColor = vec4(vCol * g, 0.0);
-}`;
-// the flow the ink is drawn out along (a small picture of directions, in the picture's own measure): round the pool
-// (clockwise, as the grains turn), drawn in toward it from further off, rising off the keys, and a slowly changing curl
-// that folds it into marbling
-const RIVER_FIELD = `${COMMON}${NOISE}${FLOW}
-uniform vec2 uPool; uniform float uPoolR, uPh; varying vec2 vUv;
-void main() {
-  vec2 P = vec2(lampU(vUv) * uAspect, vUv.y);
-  vec2 d = P - uPool; d.y /= 0.8;   // (the pool a little flattened)
-  float r = max(length(d), 1e-4), R = uPoolR;
-  vec2 v = vec2(d.y, -d.x) / r * (0.3 + 0.7 * smoothstep(0.0, 0.4 * R, r));
-  v -= d / r * 0.45 * smoothstep(0.5 * R, 1.8 * R, r);
-  v += (0.3 + 0.25 * exp(-r / R)) * curl(P * 2.6, uPh);   // (folding it, most in the pool: marbling, not rings)
-  v = mix(v, vec2(0.35, 1.0), 0.7 * exp(-max(P.y - uLineY, 0.0) / 0.05));   // (rising off the keys)
-  float m = length(v);
-  v = v / max(m, 1e-4) * clamp(m, 0.35, 1.0);
-  gl_FragColor = vec4(v.x / uAspect * (uRight > 0.5 ? -1.0 : 1.0), v.y, 0.0, 1.0);
-}`;
-// drawn out along the flow: an average along the stream line through each point, both ways (a line integral convolution)
-const RIVER_LIC = `
-uniform sampler2D tSrc, tField; uniform float uStep, uSeed; varying vec2 vUv;
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-void main() {
-  vec3 acc = texture2D(tSrc, vUv).rgb; float ws = 1.0;
-  // (each point's first step a different share of a step: no beads along the lines, just a fine grain)
-  float j = ign(gl_FragCoord.xy + uSeed);
-  vec2 pf = vUv + texture2D(tField, vUv).xy * uStep * (j - 1.0), pb = vUv - texture2D(tField, vUv).xy * uStep * (j - 1.0);
-  for (int i = 1; i <= 11; i++) {
-    float w = exp(-float(i * i) / 50.0);
-    pf += texture2D(tField, pf).xy * uStep; pb -= texture2D(tField, pb).xy * uStep;
-    acc += (texture2D(tSrc, pf).rgb + texture2D(tSrc, pb).rgb) * w; ws += 2.0 * w;
-  }
-  gl_FragColor = vec4(acc / ws, 1.0);
-}`;
-// laid over the picture: the ink, a soft glow round it, softly limited (never blown out), a dither of one 8-bit level
-const RIVER_LAY = `${COMMON}
-uniform sampler2D tFluid; uniform vec2 uFPx; uniform float uRK, uLmax;
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-void main() {
-  vec2 uv = gl_FragCoord.xy / uRes;
-  vec3 f = texture2D(tFluid, uv).rgb, g = vec3(0.0);
-  for (int i = 0; i < 8; i++) { float an = float(i) * 0.785398 + 0.3; g += texture2D(tFluid, uv + vec2(cos(an), sin(an)) * uFPx * 4.0).rgb; }
-  vec3 c = (f + 0.5 * g / 8.0) * uRK;
-  float l = dot(c, vec3(0.3, 0.5, 0.2));
-  c *= uLmax * (1.0 - exp(-l / uLmax)) / max(l, 1e-6) * uFade;   // (softly limited to uLmax: the colours kept, never blown out)
-  if (max(max(c.r, c.g), c.b) < 0.0003) discard;
-  float n = (ign(gl_FragCoord.xy) + ign(gl_FragCoord.xy + vec2(47.0, 17.0)) - 1.0) / 255.0;
-  c = pow(max(pow(max(c, 0.0), vec3(1.0 / 2.2)) + n, 0.0), vec3(2.2));
-  gl_FragColor = vec4(c, 0.0);
 }`;
 
 // ---- the rising bubbles: a point each, placed by its own age alone. Two kinds share the shader: those always rising
@@ -635,44 +709,55 @@ export function createFloat() {
 
   // ---- the music river: every grain of the piece made once (when the piece changes), sorted by when it leaves its
   // key; each frame draws those that left in the last `life` seconds
-  function buildRiver() {
-    const R = FLOAT.river;
-    const ru = { uRGain: U(1), uT: U(0), uKick: U(0), uPulse: U(0), uAmt: U(0.5), uPx: U(1), uPoolR: U(0.15), uLife: U(R.life), uPool: U(new THREE.Vector2()),
+  // (kind: 'river'; 'riverrise', the rising river, each burst of notes feeding an eddy of its own: aG; 'galaxy', the
+  // dust galaxy, its size following the recent music: act)
+  function buildRiver(kind = 'river') {
+    const R = FLOAT[kind];
+    const ru = { uRGain: U(1), uT: U(0), uKick: U(0), uPulse: U(0), uAmt: U(0.5), uPx: U(1), uPoolR: U(0.1), uLife: U(R.life), uPool: U(new THREE.Vector2()),
+      uSpeed: U(R.speed), uSpread: U(R.spread ?? 0), uRise: U(R.rise ?? 0),
       uKeyU: U(Array.from({ length: 32 }, () => new THREE.Vector4(-1, -1, -1, -1))), uHandC: U([new THREE.Color('#7fb0ff'), new THREE.Color('#5fe0c8')]) };
-    const mInk = mat({ ...ru, uMode: U(0) }, RIVER_VERT, RIVER_FRAG, additive), mFine = mat({ ...ru, uMode: U(1), uPx: U(1), uRGain: U(1) }, RIVER_VERT, RIVER_FRAG, additive);
-    const rt = () => new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthBuffer: false });
-    const inkRT = rt(), licRT = rt(), fieldRT = rt();
-    const fm = new THREE.ShaderMaterial({ uniforms: { ...shared, uPool: ru.uPool, uPoolR: ru.uPoolR, uPh: U(0) }, vertexShader: quadVert, fragmentShader: RIVER_FIELD, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
-    const lm = new THREE.ShaderMaterial({ uniforms: { tSrc: U(null), tField: U(fieldRT.texture), uStep: U(0.005), uSeed: U(0) }, vertexShader: quadVert, fragmentShader: RIVER_LIC, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
-    const lay = mat({ tFluid: U(inkRT.texture), uFPx: U(new THREE.Vector2()), uRK: U(1), uLmax: U(0.5) }, quadVert, RIVER_LAY, additive);
-    const quad = (mm) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mm); q.frustumCulled = false; const sc = new THREE.Scene(); sc.add(q); return sc; };
-    const fieldScene = quad(fm), licScene = quad(lm), layScene = quad(lay);
-    let g = null, inkPts = null, finePts = null, times = null, piece;
-    const inkScene = new THREE.Scene(), fineScene = new THREE.Scene(), clear = new THREE.Color();
+    if (kind === 'riverrise') Object.assign(ru, { uGrow: U(R.grow), uClimbK: U(R.climb.k), uClimbP: U(R.climb.pow), uClimbD: U(R.climb.delay), uRMax: U(0.2), uTop: U(FLOAT.region.top) });
+    if (kind === 'galaxy') Object.assign(ru, { uArms: U(R.arms), uOmP: U(R.omega), uInT: U(R.inT), uFlat: U(R.tilt.flat), uTurn: U(R.tilt.turn), uCore: U(1.5) });
+    const m = mat(ru, kind === 'river' ? RIVER_VERT : kind === 'riverrise' ? RISE_VERT : GALAXY_VERT, RIVER_FRAG, additive);
+    let g = null, pts = null, times = null, piece, act = null;
+    const scene = new THREE.Scene();
     function make(pc, handOf) {
-      if (g) { inkScene.remove(inkPts); fineScene.remove(finePts); g.dispose(); }
+      if (pts) { scene.remove(pts); g.dispose(); }
       const notes = (pc && pc.notes ? pc.notes : []).slice().sort((x, y) => x.onset - y.onset), list = [];
-      const rnd = mulberry32(0x5eed1e), B = R.busy;
-      let lo = 0, hi = 0;
+      const rnd = mulberry32(0x5eed1e), B = R.busy, rg = mulberry32(0x9e7e5);
+      let lo = 0, hi = 0, gen = null;
       for (const n of notes) {
         // how busy the music is round it (notes a second within B.win s): a busy passage lets each note go with less
-        // light and fewer grains, so the pool fills to about the same light as a slow one (never blown out)
+        // light and fewer grains, so the eddy fills to about the same light as a slow one (never blown out)
         while (notes[lo].onset < n.onset - B.win) lo++;
         while (hi < notes.length && notes[hi].onset <= n.onset + B.win) hi++;
         const f = Math.min(1, Math.pow(B.ref / ((hi - lo) / (2 * B.win)), B.pow)), kf = Math.max(B.min, f);
         const vel = n.vel ?? 0.7, k = Math.max(3, Math.round((R.grains[0] + (R.grains[1] - R.grains[0]) * Math.min(1, vel)) * kf)), ns = rnd(), hand = handOf ? handOf(n) : (n.pitch < 60 ? 1 : 0);
         const span = Math.min(n.dur || 0.3, 1.6) * 0.8;   // (a held note keeps letting its light go: a thread as long as it sounds)
-        for (let i = 0; i < k; i++) { const sx = rnd(), sy = rnd(), sz = rnd(); list.push([n.onset + span * Math.pow(rnd(), 1.4), n.pitch, hand, (0.35 + 0.65 * Math.min(1, vel)) * f / kf, sx, sy, sz, ns]); }
+        // (the rising river: a new eddy after a pause, or when this one has been fed long enough)
+        if (gen && (n.onset - gen.last > R.gen.gap || n.onset - gen.t0 > R.gen.span)) gen = null;
+        if (kind === 'riverrise' && !gen) gen = { t0: n.onset, seed: rg() };
+        if (gen) gen.last = n.onset;
+        for (let i = 0; i < k; i++) { const sx = rnd(), sy = rnd(), sz = rnd(); list.push([n.onset + span * Math.pow(rnd(), 1.4), n.pitch, hand, (0.35 + 0.65 * Math.min(1, vel)) * f / kf, sx, sy, sz, ns, gen ? gen.t0 : 0, gen ? gen.seed : 0]); }
       }
       list.sort((x, y) => x[0] - y[0]);
-      const N = list.length, E = new Float32Array(N * 4), Sd = new Float32Array(N * 4);
+      const N = list.length, E = new Float32Array(Math.max(1, N) * 4), Sd = new Float32Array(Math.max(1, N) * 4), Gd = new Float32Array(Math.max(1, N) * 2);
       times = new Float32Array(N);
-      list.forEach((r, i) => { E.set(r.slice(0, 4), i * 4); Sd.set(r.slice(4), i * 4); times[i] = r[0]; });
+      list.forEach((r, i) => { E.set(r.slice(0, 4), i * 4); Sd.set(r.slice(4, 8), i * 4); Gd.set(r.slice(8, 10), i * 2); times[i] = r[0]; });
       g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, N) * 3), 3));
       g.setAttribute('aE', new THREE.BufferAttribute(E, 4)); g.setAttribute('aS', new THREE.BufferAttribute(Sd, 4));
-      inkPts = new THREE.Points(g, mInk); inkPts.frustumCulled = false; inkScene.add(inkPts);
-      finePts = new THREE.Points(g, mFine); finePts.frustumCulled = false; fineScene.add(finePts);
+      if (kind === 'riverrise') g.setAttribute('aG', new THREE.BufferAttribute(Gd, 2));
+      // (the dust galaxy: how much has been played recently, 10 times a second: each note's velocity, coming in over a
+      // second or two and fading over R.act s, scaled by its 90th percentile)
+      if (kind === 'galaxy') {
+        const t0 = -3, end = (pc && pc.duration ? pc.duration : notes.reduce((mx, x) => Math.max(mx, x.onset + x.dur), 0)) + R.life + 5, n10 = Math.ceil((end - t0) * 10) + 2;
+        const v = new Float32Array(n10);
+        for (const x of notes) { const i0 = Math.max(0, Math.ceil((x.onset - t0) * 10)); for (let i = i0; i < Math.min(n10, i0 + R.act * 50); i++) { const dt = t0 + i / 10 - x.onset; if (dt >= 0) v[i] += (x.vel ?? 0.7) * (1 - Math.exp(-dt / 1.5)) * Math.exp(-dt / R.act); } }
+        const sorted = Array.from(v).filter((x) => x > 1e-3).sort((x, y) => x - y), q = sorted.length ? sorted[Math.floor(sorted.length * 0.9)] : 1;
+        act = (t) => { const f = Math.max(0, Math.min(n10 - 1.001, (t - t0) * 10)), i = Math.floor(f), w = f - i; return Math.min(1.15, (v[i] * (1 - w) + v[i + 1] * w) / q); };
+      }
+      pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
     }
     const lower = (x) => { let a = 0, b = times.length; while (a < b) { const c = (a + b) >> 1; if (times[c] < x) a = c + 1; else b = c; } return a; };
     return {
@@ -680,14 +765,30 @@ export function createFloat() {
         if (piece !== o.piece || !g) { piece = o.piece; make(o.piece, o.handOf); }
         const { t, aspect, tall } = o, u = ru, am = Math.max(0, Math.min(1, o.amount)), A = R.amount;
         u.uT.value = t; u.uKick.value = tb.kick(t); u.uPulse.value = Math.min(1.2, tb.pulse(t)); u.uAmt.value = am;
-        u.uLife.value = R.life; u.uRGain.value = R.gain[o.view];
-        // the amount: 0 nothing, then more grains, a wider pool and more light, evenly to the eye
-        lay.uniforms.uRK.value = A.k * Math.pow(am, A.pow); lay.uniforms.uLmax.value = R.lmax[0] + (R.lmax[1] - R.lmax[0]) * am;
-        mFine.uniforms.uRGain.value = R.gain[o.view] * R.fine * Math.pow(am, A.pow);
-        const top = 0.95, pu = (tall ? R.pool.u.tall : R.pool.u.wide) * aspect;
-        u.uPool.value.set(pu + 0.035 * Math.sin(t / 37) * aspect, o.lineY + R.pool.h * (top - o.lineY) + 0.04 * Math.sin(t / 29 + 1));
-        u.uPoolR.value = Math.min(R.pool.r[0] + (R.pool.r[1] - R.pool.r[0]) * am, (1 - pu / aspect) * aspect * 0.85 + 0.03);   // (kept within the picture: the ink is drawn out round it)
-        fm.uniforms.uPh.value = 0.06 * t + 0.3 * tb.cum(t) + 0.4 * u.uKick.value;
+        u.uPx.value = o.H / 1080; u.uLife.value = R.life;
+        // the amount: 0 nothing, then more grains, a wider eddy and more light, evenly to the eye
+        u.uRGain.value = R.gain[o.view] * A.k * Math.pow(am, A.pow);
+        if (kind === 'river') {
+          const pu = (tall ? R.pool.u.tall : R.pool.u.wide) * aspect;
+          // the eddy's size (kept within the picture), and its middle low in the dark side, just above the keys
+          const r = Math.min(R.pool.r[0] + (R.pool.r[1] - R.pool.r[0]) * am, (1 - pu / aspect) * aspect * 0.6 + 0.02);
+          u.uPoolR.value = r;
+          u.uPool.value.set(pu + 0.02 * Math.sin(t / 37) * aspect, o.lineY + R.pool.lift + R.pool.h * 0.7 * r + 0.012 * Math.sin(t / 29 + 1));
+        } else if (kind === 'riverrise') {
+          // each eddy born low with this radius, widening as it climbs, never wider than the dark side's room
+          const pu = (tall ? R.pool.u.tall : R.pool.u.wide) * aspect;
+          u.uPoolR.value = Math.min(R.pool.r[0] + (R.pool.r[1] - R.pool.r[0]) * am, (aspect - pu) * 0.5);
+          u.uRMax.value = Math.min(R.rmax * (FLOAT.region.top - o.lineY), (aspect - pu) * 0.85);
+          u.uPool.value.set(pu + 0.02 * Math.sin(t / 37) * aspect, o.lineY);
+        } else {
+          // the galaxy: in the middle of the dark side above the keys, its size following the recent music, kept within
+          // the picture; its core brighter on the beats
+          const top = FLOAT.region.top, gx = (tall ? R.mid.u.tall : R.mid.u.wide) * aspect, gy = o.lineY + R.mid.h * (top - o.lineY);
+          const size = (R.r[0] + (R.r[1] - R.r[0]) * am) * (0.7 + 0.4 * (act ? act(t) : 0.5));
+          u.uPoolR.value = Math.max(0.02, Math.min(size, (aspect - gx) * 0.95, (gy - o.lineY - 0.02) / 0.62, (0.99 - gy) / 0.62));
+          u.uPool.value.set(gx + 0.01 * Math.sin(t / 41) * aspect, gy + 0.008 * Math.sin(t / 31 + 2));
+          u.uCore.value = 1.4 + 0.6 * Math.min(1.2, tb.pulse(t));
+        }
         for (let i = 0; i < 32; i++) u.uKeyU.value[i].set(...[0, 1, 2, 3].map((j) => { const p = i * 4 + j; return p >= 21 && p <= 108 ? o.keyAt(p) : -1; }));
         if (o.handColors) for (let h = 0; h < 2; h++) if (o.handColors[h]) u.uHandC.value[h].copy(o.handColors[h]);
         const a = lower(t - R.life - 0.01), b = am > 0 ? lower(t + 1e-4) : a;
@@ -696,28 +797,9 @@ export function createFloat() {
       },
       draw(renderer, target, o) {
         if (!(o.amount > 0) || !g || g.drawRange.count <= 0) return;
-        const sz = (r, w, h) => { if (r.width !== w || r.height !== h) r.setSize(w, h); };
-        const s = Math.min(1, R.res / o.H), w = Math.max(16, Math.round(o.W * s)), h = Math.max(16, Math.round(o.H * s));
-        sz(inkRT, w, h); sz(licRT, w, h); sz(fieldRT, Math.max(16, Math.round(R.fieldRes * o.W / o.H)), R.fieldRes);
-        shared.uGain.value = 1;
-        renderer.setRenderTarget(fieldRT); renderer.render(fieldScene, ortho);
-        // the grains as soft specks, in their own smaller picture
-        renderer.getClearColor(clear); const ca = renderer.getClearAlpha();
-        renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(inkRT); renderer.clear(true, false, false);
-        renderer.setClearColor(clear, ca);
-        mInk.uniforms.uPx.value = h / 1080;
-        renderer.render(inkScene, ortho);
-        // drawn out along the flow, twice (ink -> lic -> ink)
-        lm.uniforms.uStep.value = R.step;
-        lm.uniforms.tSrc.value = inkRT.texture; lm.uniforms.uSeed.value = 0; renderer.setRenderTarget(licRT); renderer.render(licScene, ortho);
-        lm.uniforms.tSrc.value = licRT.texture; lm.uniforms.uSeed.value = 37; renderer.setRenderTarget(inkRT); renderer.render(licScene, ortho);
-        // laid over, and the finest grains on top
-        lay.uniforms.uFPx.value.set(1 / w, 1 / h);
-        renderer.setRenderTarget(target); renderer.render(layScene, ortho);
-        mFine.uniforms.uPx.value = o.H / 1080;
-        renderer.render(fineScene, ortho);
+        renderer.setRenderTarget(target); renderer.render(scene, ortho);
       },
-      dispose() { if (g) g.dispose(); mInk.dispose(); mFine.dispose(); fm.dispose(); lm.dispose(); lay.dispose(); inkRT.dispose(); licRT.dispose(); fieldRT.dispose(); },
+      dispose() { if (g) g.dispose(); m.dispose(); },
     };
   }
 
@@ -832,7 +914,7 @@ export function createFloat() {
       if (!kind) return 0;
       // what is drawn: one look, or the mist with the bubbles rising through it
       const parts = kind === 'mistbubbles' ? ['mist', 'bubbles'] : [kind];
-      for (const p of parts) if (!built[p]) built[p] = p === 'mist' ? buildMist() : p === 'river' ? buildRiver() : p === 'bubbles' ? buildBubbles() : buildFlakes();
+      for (const p of parts) if (!built[p]) built[p] = p === 'mist' ? buildMist() : p === 'river' || p === 'riverrise' || p === 'galaxy' ? buildRiver(p) : p === 'bubbles' ? buildBubbles() : buildFlakes();
       if (tablePiece !== o.piece) { table = musicTable(o.piece); tablePiece = o.piece; }
       const tall = o.W < o.H, aspect = o.W / o.H, fluid = kind !== 'flakes';
       cam.aspect = aspect; cam.updateProjectionMatrix();

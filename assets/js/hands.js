@@ -7,7 +7,7 @@
 //    with the thumb's and little finger's muscles, knuckles, tapered fingers with nails, the wrist and a sleeve.
 import * as THREE from '../vendor/three.min.js?v=7';
 import { isBlack } from './midi.js?v=13';
-import { ANATOMY, PAD_TABLE, padLowest, FINGER_SKIN } from './handmesh.js?v=46';
+import { ANATOMY, PAD_TABLE, padLowest, FINGER_SKIN } from './handmesh.js?v=47';   // v47: realer hands (the joints, knuckles, tendons and webs sculpted into the mesh, skin shading)
 import { planFingering, BANDS, COMFORTS, KEY_LAYOUTS, KEY_LAYOUT_DEFAULT, setKeyLayout as setFingeringLayout } from './fingering.js?v=7';
 
 const A0 = 21, C8 = 108;

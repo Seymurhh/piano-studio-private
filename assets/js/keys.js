@@ -4,9 +4,9 @@
 // exactly what playback shows.
 import * as THREE from '../vendor/three.min.js?v=7';
 import { isBlack } from './midi.js?v=13';
-import { createHands, handMeshes, KEY_TILT, KEY_LAYOUTS, KEY_LAYOUT_DEFAULT } from './hands.js?v=68';   // v68: handmesh v46 (slimmer fingers); v67: handmesh v45
-import { skinnedHands } from './handmesh.js?v=46';   // v46: slimmer fingers (0.88 of the measured girth); v45: finger proportions + Side light's fade on the lamp's light only, a struck key's burst on the fingertip (uTipB); v43: fingers as thick as measured hands, skin relief
-import * as HANDMESH from './handmesh.js?v=46';   // (its newer helpers are looked up by name, so an older cached copy still loads)
+import { createHands, handMeshes, KEY_TILT, KEY_LAYOUTS, KEY_LAYOUT_DEFAULT } from './hands.js?v=69';   // v69: handmesh v47 (realer hands); v68: handmesh v46 (slimmer fingers); v67: handmesh v45
+import { skinnedHands } from './handmesh.js?v=47';   // v47: realer hands (joints, knuckles, tendons, webs in the mesh; pinker skin with its zones, light through the fingers, patchy gloss, clearer nails); v46: slimmer fingers (0.88 of the measured girth); v45: finger proportions + Side light's fade on the lamp's light only, a struck key's burst on the fingertip (uTipB); v43: fingers as thick as measured hands, skin relief
+import * as HANDMESH from './handmesh.js?v=47';   // (its newer helpers are looked up by name, so an older cached copy still loads)
 
 const A0 = 21, C8 = 108;
 const Y0 = 0.82;          // height of the line where the notes meet the keys (just above the black keys' tops)
@@ -30,8 +30,11 @@ const PORC_KEYS = '#c4c1ba';   // porcelain's colour in the Keys picture
 // of "Sheet music + hands"; under this picture's brighter, neutral light and its own tone mapping it came out almost
 // white-pink (the back of the hand at saturation 0.12). This deeper, slightly pinker tone brings the back of the hand to
 // hue 21 degrees, saturation 0.34, as the reference's hue (21-22; its candle light makes it 0.55 saturated); "medium",
-// used here before, came out at hue 25 (yellower), saturation 0.28.
-const KEYS_SKIN = '#d08c74';
+// used here before, came out at hue 25 (yellower), saturation 0.28. (29 Nov, realer hands: the user found the skin too
+// orange or peach. Measured on photographs of real hands from above, under neutral light, the back of the hand lies at
+// hue 4-10 degrees, saturation 0.13-0.31; '#d08c74' gave hue 21, saturation 0.35 here, after ACES's push toward orange.
+// This tone gives hue 12, saturation 0.27.)
+const KEYS_SKIN = '#c68c86';
 const GLASS_COMB = 0.85;       // how much light glass hands let through in "Sheet music + hands" (1 elsewhere)
 // Glass hands in "Keys + hands": over the black below the keys, clear glass (transmission 1) showed only that black and
 // read as dark hands. There they let `T` of the light through and take `env` of the room's reflections, so the glass
