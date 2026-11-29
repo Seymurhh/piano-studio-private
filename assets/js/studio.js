@@ -1,6 +1,6 @@
 // Piano studio: play live from the piano, load or record a performance, watch it in 3D, and make a video. Everything runs in the browser.
 import { parseMidi, fromRecording, writeMidi, demoPiece, noteName } from './midi.js?v=13';
-import { createStage } from './stage.js?v=208';   // v208: float.js v8 (In the dark: Rising river, Dust galaxy); v207: float.js v7 (the river as dust swirling up from a low eddy); v206: realer hands (keys v102); v205: merged jelly-sheet (Notes in Sheet music + hands, Side light kept off the light sources there, held falling jellyfish resting, smooth rising) with the bubbles; v204: float.js v6 (In the dark: Rising bubbles, Mist with bubbles); v203: float.js v5 (In the dark: a low, pale mist; the river as flowing ink); v202: merged the view options (settings v17); v201: slimmer fingers; v200: Rising jellyfish; v199: the notes as Jellyfish (setNoteLook); v198: In the dark: Rising mist and Music river; v197: In the dark paint looks as lit translucent ink, mask after the in-scene fade; v196: merged dark-fluid (In the dark fluids) with rest-proportions + light-burst
+import { createStage } from './stage.js?v=209';   // v209: keys.js v103 (Notes: No notes, Dust), float.js v9 (In the dark: Galaxy after galaxy, also in Room light); v208: float.js v8 (In the dark: Rising river, Dust galaxy); v207: float.js v7 (the river as dust swirling up from a low eddy); v206: realer hands (keys v102); v205: merged jelly-sheet (Notes in Sheet music + hands, Side light kept off the light sources there, held falling jellyfish resting, smooth rising) with the bubbles; v204: float.js v6 (In the dark: Rising bubbles, Mist with bubbles); v203: float.js v5 (In the dark: a low, pale mist; the river as flowing ink); v202: merged the view options (settings v17); v201: slimmer fingers; v200: Rising jellyfish; v199: the notes as Jellyfish (setNoteLook); v198: In the dark: Rising mist and Music river; v197: In the dark paint looks as lit translucent ink, mask after the in-scene fade; v196: merged dark-fluid (In the dark fluids) with rest-proportions + light-burst
 import { createListener, STYLE_NAMES } from './listen.js?v=8';
 import { drawCard, OPEN, CLOSE, STYLES } from './cards.js?v=4';
 import { INSTRUMENTS, ROOMS, makeOutput, noteOn, voice, renderPiece, loadInstrument, isLoaded, heldFor } from './synth.js?v=20';
@@ -115,11 +115,11 @@ try { // v 2: note names off unless switched on again; v 3: notes are trails of 
   if (!['room', 'side'].includes(saved.light)) delete saved.light;           // (the hand pictures' light: no older save has it)
   if (!['left', 'right'].includes(saved.lightSide)) delete saved.lightSide;
   if (!['lower', 'lowest'].includes(saved.pianoPos)) delete saved.pianoPos;
-  if (!['bars', 'jelly', 'rise'].includes(saved.noteLook)) delete saved.noteLook;    // (the hand pictures' notes: no older save has the choice)
+  if (!['bars', 'jelly', 'rise', 'none', 'dust'].includes(saved.noteLook)) delete saved.noteLook;    // (the hand pictures' notes: no older save has the choice)
   delete saved.leaf;                                                          // (the powder leaf is gone: a saved one is dropped)
   { const old = { ribbon: 'river', drops: 'mist', smoke: 'mist', marble: 'river', pour: 'river', swirl: 'river' };   // (the earlier choices: a saved one becomes the nearest new one)
     if (old[saved.darkFloat]) saved.darkFloat = old[saved.darkFloat]; }
-  if (!['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'riverrise', 'galaxy', 'flakes'].includes(saved.darkFloat)) delete saved.darkFloat;   // (what lives in the dark: no older save has it)
+  if (!['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'riverrise', 'galaxy', 'galaxies', 'flakes'].includes(saved.darkFloat)) delete saved.darkFloat;   // (what lives in the dark: no older save has it)
   if (saved.channel === 'Lumen Keys') delete saved.channel; // (the channel was renamed Cepiano on 28 Nov 2026: the old default gives way; a name typed in is kept)
   if (!['normal', 'dark', 'darker', 'black'].includes(saved.background)) delete saved.background;
   if (typeof saved.paleTitle !== 'boolean') delete saved.paleTitle;

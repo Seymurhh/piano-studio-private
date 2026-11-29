@@ -258,7 +258,9 @@ void main() {
 // in the burst as the note sounds and swims up, bell on top, in surges with its pulse (swim(): `rise` times the bars'
 // speed on average). While the note is held its tentacles still reach down to the key; at the note's end they let go
 // and trail after it, as long as the distance it swam while the note sounded. It drifts a little sideways as it goes.
-export const NOTE_LOOKS = ['bars', 'jelly', 'rise'];
+// "No notes" ('none'): neither bars nor jellyfish (nor their plankton): only the keys, the hands, the bursts and the line.
+// "Dust" ('dust'): the same here; the rising dust of each note is drawn by float.js (stage.js).
+export const NOTE_LOOKS = ['bars', 'jelly', 'rise', 'none', 'dust'];
 const JELLY = { w: [1.3, 1.1], chord: 0.12, gap: 0.94, min: 0.36, vel: [0.82, 1.0], short: [0.45, 1.0], warm: '#ffa04a', deep: '#5b4dff', plankton: 420, side: 0.15, rise: 0.42, drawIn: 0.3, endFade: 0.45,
   sheet: { scale: 1.5, gain: 2.0, alpha: 0.55 } };   // ("Sheet music + hands": larger, brighter and a little more solid, to read on the paper)
 // How a rising jellyfish swims (29 Nov: as a real one rises): its bell pulses once every T s (SWIM.T: 1.1-1.8 s, by
@@ -728,7 +730,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const setDefine = (m, k, on) => { if (!!m.defines[k] !== on) { if (on) m.defines[k] = 1; else delete m.defines[k]; m.needsUpdate = true; } };
   const setNoteLook = (v) => {
     noteLook = NOTE_LOOKS.includes(v) ? v : 'bars';
-    notes.visible = notesOn && noteLook === 'bars'; jelly.visible = plankton.visible = (notesOn || combined) && noteLook !== 'bars';
+    notes.visible = notesOn && noteLook === 'bars'; jelly.visible = plankton.visible = (notesOn || combined) && (noteLook === 'jelly' || noteLook === 'rise');
     setDefine(jelly.material, 'RISE', noteLook === 'rise');   // (the same shader, RISE defined)
     setDefine(jelly.material, 'SHEET', combined && noteLook === 'jelly');   // (falling from the notes on the page)
   };
@@ -1212,7 +1214,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const onPlane = (cam, x, y) => { ndc2.set(2 * x - 1, 2 * y - 1); ray2.setFromCamera(ndc2, cam); if (!ray2.ray.intersectPlane(plane2, hit2)) return null; P2[0] = hit2.x; P2[1] = hit2.sub(base).dot(tiltUp); return P2; };
   const maxDur = list.reduce((m, n) => Math.max(m, n.dur), 0), jwA = geo.getAttribute('iJW').array, KEEP = JELLY.endFade + 0.4;
   function sheetJelly(t, cam, o) {
-    if (!jellyScene || noteLook === 'bars') return null;
+    if (!jellyScene || !(noteLook === 'jelly' || noteLook === 'rise')) return null;
     plane2.setFromNormalAndCoplanarPoint(tiltN, base);
     const top = onPlane(cam, 0.5, o.topY)?.[1] ?? 20, fade = onPlane(cam, 0.5, o.fadeY)?.[1] ?? top * 0.6;
     jellyU.uTime.value = t; jellyU.uTop.value = top; jellyU.uTopB.value.set(Math.max(0.5, top - fade), 0); jellyU.uLead.value = o.lead;
