@@ -122,11 +122,11 @@ export const FLOAT = {
     turn: [140, 0.8], pow: 1.6, ax: [0.6, 0.35], settle: 0.06, reveal: { after: 2.2, flash: 0.9, decay: 2.2, mid: 0.55 },
     // (30 Nov, the user: "for shorts ... at least 80% at around 30 sec; for wide, it can be separated into phases")
     // tall: a tall picture (a Short) is face-on `at` s after the first note (recognisable by about 30 s), or at the end
-    // if sooner; wide: a piece of minLen s or more is built in phases, one part each (the ring,
+    // if sooner, each note letting go `grains` times as much dust (a fine shape is sharp by then); wide: a piece of minLen s or more is built in phases, one part each (the ring,
     // then the disk, then the bent far side), cut at shares `at` of the piece (moved to the longest pause within snap of
     // it); each phase ends face-on (a smaller flash), holds `hold` s, then turns away over `away` s as the next begins;
-    // share: each part's share of the light as designed (disk, ring, far side), the grains' light evened to it (^pow)
-    tall: { at: 31 }, phases: { at: [0.34, 0.67], snap: 0.08, minLen: 90, hold: 3.5, away: 3.0, share: [0.46, 0.14, 0.4], pow: 0.6 },
+    // each part's light evened to its share in the shape's design (SHAPES share, ^pow)
+    tall: { at: 31, grains: 1.8 }, phases: { at: [0.34, 0.67], snap: 0.08, minLen: 90, hold: 3.5, away: 3.0, pow: 0.6 },
     old: { dens: 900, pow: 0.75, min: 0.15 }, gain: { keys: 3.9, comb: 2.7 }, room: 0.85, amount: { k: 2.76, pow: 0.15 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3, max: 1.8 } },
   // Notes "Dust" on their own: how long a grain lives at most (s), grains per note, light
   dustnotes: { life: 3.2, grains: [24, 56], speed: 0.3, gain: { keys: 4.5, comb: 3.4 }, amount: { k: 1, pow: 1 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
@@ -583,7 +583,7 @@ if (!GROW_VERT.includes('vec3(1.0, 0.93, 0.82)')) throw new Error('float.js: the
 // (w: whole part 0 disk, 1 ring, 2 bent far side; fraction: its brightness). uPhi: how far the cloud is turned (about uAx
 // and, uPhi2, the axis across it); the turbulence fades out as a grain settles (kTurb), so the picture is sharp
 const SHAPE_VERT = riverVariant(`attribute vec4 aT;
-uniform float uPhi, uPhi2, uAx, uFlash, uOld, uRoom, uCen, uSettle; uniform vec3 uPartK;
+uniform float uPhi, uPhi2, uAx, uFlash, uOld, uRoom, uCen, uSettle; uniform vec3 uPartK, uPartW, uPartB;
 vec3 turn(vec3 q, vec3 n, float a) { float c = cos(a), s = sin(a); return q * c + cross(n, q) * s + n * dot(n, q) * (1.0 - c); }`,
 `  vec2 S = vec2(ku * uAspect, uLineY + 0.012);
   float T1 = clamp(length(uPool - S) / (uSpeed * (0.85 + 0.3 * g2)), 0.6, 5.0) + 0.3 * g1;
@@ -613,13 +613,14 @@ vec3 turn(vec3 q, vec3 n, float a) { float c = cos(a), s = sin(a); return q * c 
     p = E;
   }
 `,
-`  float ring = abs(floor(aT.w) - 1.0) < 0.5 ? 1.0 : 0.0, br = fract(aT.w);
+`  float prt = floor(aT.w), br = fract(aT.w);
+  vec3 sel = vec3(step(prt, 0.5), step(0.5, prt) * step(prt, 1.5), step(1.5, prt));   // (its part: the shape's own light, whiteness, boost)
+  float wt = dot(sel, uPartW);
   float I = aE.w * smoothstep(0.0, 0.12, a) * (0.3 * uOld + 0.2 * exp(-a / 14.0) + 0.9 * exp(-a / 2.4));
-  float pk = floor(aT.w) < 0.5 ? uPartK.x : floor(aT.w) < 1.5 ? uPartK.y : uPartK.z;
-  I *= (0.45 + 1.1 * br) * (1.0 + 0.5 * ring) * (1.0 + uFlash) * (1.0 + 0.12 * q.z) * pk;
+  I *= (0.45 + 1.1 * br) * dot(sel, uPartB) * (1.0 + uFlash) * (1.0 + 0.12 * q.z) * dot(sel, uPartK);
   if (uRoom > 0.5) I *= 0.35 + 0.65 * smoothstep(uLineY, uLineY + 0.12, p.y);
   if (uInk > 0.5 && uCen < 0.5) { float e = 1.0 - smoothstep(uFrom.x, uFrom.y, p.x / uAspect); e = 1.0 - uDark * (1.0 - e); I *= smoothstep(0.35, 0.9, 1.0 - pow(e, uGamma)); }
-  I *= 1.0`).replace('vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7))', 'vCol = mix(mix(hc, vec3(1.0, 0.94, 0.86), 0.5 * ring), vec3(1.0), 0.55 * exp(-a / 0.7))')
+  I *= 1.0`).replace('vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7))', 'vCol = mix(mix(hc, vec3(1.0, 0.94, 0.86), wt), vec3(1.0), 0.55 * exp(-a / 0.7))')
   .replace(/\n  p \+= /g, '\n  p += kTurb * ');
 if ((SHAPE_VERT.match(/p \+= kTurb \*/g) || []).length !== 3) throw new Error('float.js: the river turbulence changed');
 // the black hole, as points (the shape's unit about its disk's half width / 1.6): [x, y, part + brightness]
@@ -637,6 +638,172 @@ function blackHolePoint(r, part = -1) {   // (part: only that part, 0 disk, 1 ri
   if (u < 0.9) { const R = 0.455 + 0.26 * Math.pow(r(), 2.4), a = r() * Math.PI; return [R * Math.cos(a), 0.97 * R * Math.sin(a), 2 + Math.min(0.99, 0.9 * Math.pow(0.455 / R, 2))]; }
   const R = 0.455 + 0.12 * Math.pow(r(), 1.5), a = Math.PI + r() * Math.PI; return [R * Math.cos(a), 0.9 * R * Math.sin(a), 2 + 0.5];
 }
+
+// ---- the hidden shapes' library (30 Nov 2026). Each: point(r, part) -> [x, y, part + brightness] (part -1: any, by the
+// design's shares); three parts, shown in that order in a wide picture's phases (order); share: each part's share of
+// the light; white: how far each part's dust turns to warm white; boost: each part's light; ext: half width and half
+// height (units); size: its scale against the black hole's.
+const gauss = (r) => (r() + r() + r() - 1.5) / 0.5;
+const bez = (c, s) => { const u = 1 - s, a = u * u * u, b = 3 * u * u * s, d = 3 * u * s * s, e = s * s * s; return [a * c[0] + b * c[2] + d * c[4] + e * c[6], a * c[1] + b * c[3] + d * c[5] + e * c[7]]; };
+// a point on one of a set of cubic curves (each chosen by its length), spread across it by about th
+function onCurves(r, set, th) {
+  if (!set.len) { set.len = set.map((c) => { let L = 0, p = bez(c, 0); for (let i = 1; i <= 24; i++) { const q = bez(c, i / 24); L += Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; } return L; }); set.tot = set.len.reduce((x, y) => x + y, 0); }
+  let k = r() * set.tot, i = 0; while (i < set.length - 1 && k > set.len[i]) { k -= set.len[i]; i++; }
+  const s = r(), p = bez(set[i], s), q = bez(set[i], Math.min(1, s + 0.01)), p0 = bez(set[i], Math.max(0, s - 0.01));
+  const tx = q[0] - p0[0], ty = q[1] - p0[1], tl = Math.hypot(tx, ty) || 1, g = gauss(r) * th;
+  return [p[0] - (ty / tl) * g, p[1] + (tx / tl) * g];
+}
+const pickPart = (r, share) => { const u = r(); return u < share[0] ? 0 : u < share[0] + share[1] ? 1 : 2; };
+const sstep = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+// the moon: a crescent lit from the left (its bright limb, part 1; its face with a few craters, brighter toward the limb,
+// part 0) and the rest of the disk faintly lit by the earth (part 2)
+const MOON = { R: 0.8, sc: [0.3, 0.12], sr: 0.74, craters: [[-0.58, 0.22, 0.09], [-0.64, -0.2, 0.07], [-0.42, -0.52, 0.08], [-0.71, 0.0, 0.045], [-0.33, 0.6, 0.06], [-0.18, -0.7, 0.05], [-0.5, 0.48, 0.04]] };
+function moonPoint(r, part = -1) {
+  const M = MOON, pt = part < 0 ? pickPart(r, [0.55, 0.15, 0.3]) : part, lit = (x, y) => Math.hypot(x - M.sc[0], y - M.sc[1]) > M.sr;
+  if (pt === 1) for (;;) { const a = r() * 2 * Math.PI, x = M.R * Math.cos(a), y = M.R * Math.sin(a); if (!lit(x, y)) continue; const g = 1 + 0.015 * gauss(r); return [x * g, y * g, 1 + 0.85]; }
+  for (;;) {
+    const x = (2 * r() - 1) * M.R, y = (2 * r() - 1) * M.R;
+    if (x * x + y * y > M.R * M.R) continue;
+    if (pt === 2) { if (lit(x, y)) continue; return [x, y, 2 + 0.05 + 0.1 * r()]; }
+    if (!lit(x, y)) continue;
+    let br = 0.3 + 0.55 * sstep(0, 0.3, Math.hypot(x - M.sc[0], y - M.sc[1]) - M.sr), skip = false;
+    for (const [cx, cy, cr] of M.craters) { const d = Math.hypot(x - cx, y - cy); if (d < 0.8 * cr && r() < 0.7) skip = true; else if (Math.abs(d - cr) < 0.018) br += 0.25; }
+    if (skip) continue;
+    return [x, y, Math.min(0.99, br)];
+  }
+}
+
+// the rose, as glowing line art: its stem, thorns and two leaves (part 0, first), the outer petals' cup (part 1), then
+// the inner petals, the bud's spiral and a soft fill of the bloom (part 2)
+const ROSE = (() => {
+  const L = (x0, y0, x1, y1, x2, y2, x3, y3) => [x0, y0, x1, y1, x2, y2, x3, y3], m = (c) => c.map((v, i) => (i % 2 ? v : -v));
+  const leaf = (bx, by, tx, ty, w) => { const dx = tx - bx, dy = ty - by, nx = -dy * w, ny = dx * w;   // (its two edges and the midrib)
+    return [L(bx, by, bx + 0.3 * dx + nx, by + 0.3 * dy + ny, bx + 0.75 * dx + 0.6 * nx, by + 0.75 * dy + 0.6 * ny, tx, ty), L(bx, by, bx + 0.3 * dx - nx, by + 0.3 * dy - ny, bx + 0.75 * dx - 0.6 * nx, by + 0.75 * dy - 0.6 * ny, tx, ty), L(bx, by, bx + 0.33 * dx, by + 0.33 * dy, bx + 0.66 * dx, by + 0.66 * dy, tx, ty)]; };
+  const cupL = L(-0.42, 0.56, -0.4, 0.24, -0.15, 0.12, 0, 0.12), lipL = L(-0.42, 0.56, -0.22, 0.44, -0.08, 0.42, 0.02, 0.47), outL = L(-0.42, 0.56, -0.56, 0.66, -0.46, 0.84, -0.22, 0.78);
+  return {
+    stem: [L(0, 0.12, 0.07, -0.25, -0.06, -0.6, 0.03, -1.0), L(0.04, -0.12, 0.06, -0.11, 0.08, -0.1, 0.11, -0.08), L(-0.03, -0.76, -0.06, -0.75, -0.08, -0.74, -0.11, -0.72), L(0.0, -0.5, 0.03, -0.5, 0.05, -0.49, 0.08, -0.48)],
+    leaves: [...leaf(0.02, -0.33, -0.42, -0.1, 0.32), ...leaf(0.0, -0.62, 0.4, -0.4, 0.3)],
+    outer: [cupL, m(cupL), lipL, L(0.02, 0.47, 0.12, 0.42, 0.28, 0.44, 0.42, 0.56), outL, m(outL)],
+    inner: [L(-0.22, 0.78, -0.16, 0.95, 0.14, 0.95, 0.22, 0.78), L(-0.22, 0.78, -0.08, 0.6, 0.08, 0.62, 0.17, 0.72), L(0.22, 0.78, 0.1, 0.84, -0.04, 0.8, -0.1, 0.7), L(-0.3, 0.52, -0.25, 0.68, -0.12, 0.74, -0.04, 0.7)],
+  };
+})();
+function rosePoint(r, part = -1) {
+  const pt = part < 0 ? pickPart(r, [0.33, 0.37, 0.3]) : part;
+  let x, y, br;
+  if (pt === 0) {
+    if (r() < 0.45) [x, y] = onCurves(r, ROSE.stem, 0.012);
+    else if (r() < 0.55) [x, y] = onCurves(r, ROSE.leaves, 0.01);
+    else { const k = ROSE.leaves, i = 3 * Math.floor(r() * 2), s = r(), v = r(), a = bez(k[i], s), b = bez(k[i + 1], s); x = a[0] + (b[0] - a[0]) * v; y = a[1] + (b[1] - a[1]) * v; return [x, y + 0.03, 0.2 + 0.15 * r()]; }
+    br = 0.75;
+  } else if (pt === 1) { [x, y] = onCurves(r, ROSE.outer, 0.011); br = 0.85; }
+  else {
+    const u = r();
+    if (u < 0.35) [x, y] = onCurves(r, ROSE.inner, 0.01);
+    else if (u < 0.65) { const s = r(), th = s * 3.2 * Math.PI, rr = 0.03 + 0.14 * s; x = rr * Math.cos(th) + 0.012 * gauss(r); y = 0.66 + 0.6 * rr * Math.sin(th) + 0.012 * gauss(r); }
+    else { for (;;) { x = (2 * r() - 1) * 0.42; y = 0.12 + r() * 0.8; if ((x / 0.42) ** 2 + ((y - 0.5) / 0.4) ** 2 < 1) break; } return [x, y + 0.03, 2 + 0.15 + 0.15 * r()]; }
+    br = 0.9;
+  }
+  return [x, y + 0.03, pt + br];
+}
+
+// a point within a polygon [x0, y0, x1, y1, ...] (even-odd)
+const inPoly = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) { const xi = P[i], yi = P[i + 1], xj = P[j], yj = P[j + 1]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+
+// the heart: its left half (part 1, first: a curve), its right half (part 0), then a soft fill and a small inner heart (part 2)
+const HEART = (() => { const P = []; for (let i = 0; i < 240; i++) { const t = (i / 240) * 2 * Math.PI, x = Math.sin(t) ** 3, y = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16 + 0.14; P.push(0.95 * x, 0.95 * y); } return P; })();
+function heartPoint(r, part = -1) {
+  const pt = part < 0 ? pickPart(r, [0.3, 0.3, 0.4]) : part;
+  if (pt < 2) for (;;) {
+    const t = r() * 2 * Math.PI, sx = Math.sin(t), x = 0.95 * sx ** 3, y = 0.95 * ((13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16 + 0.14);
+    if ((pt === 1) !== (sx < 0)) continue;
+    return [x + 0.012 * gauss(r), y + 0.012 * gauss(r), pt + 0.85];
+  }
+  if (r() < 0.3) { const t = r() * 2 * Math.PI, k = 0.5; return [k * 0.95 * Math.sin(t) ** 3, k * 0.95 * ((13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16 + 0.14) - 0.05, 2 + 0.75]; }
+  for (;;) { const x = (2 * r() - 1) * 0.95, y = (2 * r() - 1) * 0.95; if (inPoly(HEART, x, y)) return [x, y, 2 + 0.2 + 0.25 * r()]; }
+}
+
+// the butterfly (Temple Fay's butterfly curve): its body and antennae (part 2, first), its left wings (part 1), its right
+// wings (part 0)
+function butterflyPoint(r, part = -1) {
+  const pt = part < 0 ? pickPart(r, [0.42, 0.42, 0.16]) : part;
+  if (pt === 2) {
+    const u = r();
+    if (u < 0.55) { const y = -0.55 + 1.05 * r(), w = 0.045 * Math.sqrt(Math.max(0, 1 - ((y - 0.0) / 0.6) ** 2)); return [w * (2 * r() - 1), y, 2 + 0.85]; }
+    const sd = u < 0.775 ? -1 : 1, s = r(); const [x, y] = bez([0, 0.48, sd * 0.06, 0.7, sd * 0.16, 0.86, sd * 0.3, 0.92], s);
+    return [x + 0.008 * gauss(r), y + 0.008 * gauss(r), 2 + 0.8];
+  }
+  for (;;) {
+    const t = r() * 12 * Math.PI, rr = Math.exp(Math.cos(t)) - 2 * Math.cos(4 * t) + Math.sin(t / 12) ** 5, x = Math.sin(t) * rr / 3.4, y = (Math.cos(t) * rr - 0.6) / 3.4 + 0.08;
+    if (Math.abs(x) < 0.05 || (pt === 1) !== (x < 0)) continue;
+    return [x + 0.01 * gauss(r), y + 0.01 * gauss(r), pt + 0.55 + 0.35 * r()];
+  }
+}
+
+// two beamed eighth notes: their heads (part 1, first: two dots), their stems (part 0), the beam (part 2)
+const NOTES = { heads: [[-0.42, -0.62], [0.46, -0.4]], rx: 0.26, ry: 0.18, tilt: -0.42, tops: [0.62, 0.84], beam: 0.15 };
+function notesPoint(r, part = -1) {
+  const N = NOTES, pt = part < 0 ? pickPart(r, [0.25, 0.45, 0.3]) : part, i = r() < 0.5 ? 0 : 1, [hx, hy] = N.heads[i], sx = hx + N.rx * 0.93;
+  if (pt === 1) {
+    const a = r() * 2 * Math.PI, rim = r() < 0.4, k = rim ? 1 + 0.03 * gauss(r) : Math.sqrt(r()), ex = N.rx * k * Math.cos(a), ey = N.ry * k * Math.sin(a), c = Math.cos(N.tilt), s2 = Math.sin(N.tilt);
+    return [hx + ex * c - ey * s2, hy + ex * s2 + ey * c, 1 + (rim ? 0.9 : 0.55)];
+  }
+  if (pt === 0) { const y = hy + 0.06 + (N.tops[i] - hy - 0.06) * r(); return [sx + 0.012 * gauss(r), y, 0.85]; }
+  const s = r(), v = r(), x0 = N.heads[0][0] + N.rx * 0.93, x1 = N.heads[1][0] + N.rx * 0.93, x = x0 + (x1 - x0) * s, y = N.tops[0] + (N.tops[1] - N.tops[0]) * s - N.beam * v;
+  return [x, y, 2 + (v < 0.12 || v > 0.88 ? 0.9 : 0.6)];
+}
+
+// the hourglass: its sand (part 2, first: two mounds and a thread), its glass (part 1), its frame (part 0)
+const HG = { h: 0.82, w: (y) => { const t = Math.min(1, Math.abs(y) / 0.82); return 0.05 + 0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, t / 0.78) / 2), 1.6) * (1 - 0.16 * Math.pow(Math.max(0, (t - 0.78) / 0.22), 2)); } };   // (round bulbs, a narrow neck)
+function hourglassPoint(r, part = -1) {
+  const pt = part < 0 ? pickPart(r, [0.3, 0.35, 0.35]) : part;
+  if (pt === 1) { const y = (2 * r() - 1) * HG.h, sd = r() < 0.5 ? -1 : 1; return [sd * (HG.w(y) + 0.012 * gauss(r)), y, 1 + 0.8]; }
+  if (pt === 0) {
+    const u = r();
+    if (u < 0.6) { const sd = r() < 0.5 ? -1 : 1, x = (2 * r() - 1) * 0.72, y = sd * (HG.h + 0.04 + 0.07 * r()); return [x, y, 0.75]; }
+    const sd = r() < 0.5 ? -1 : 1; return [sd * (0.66 + 0.012 * gauss(r)), (2 * r() - 1) * (HG.h + 0.04), 0.7];
+  }
+  const u = r();
+  if (u < 0.12) return [0.008 * gauss(r), -0.5 + 0.5 * r(), 2 + 0.9];   // (the falling thread)
+  for (;;) {
+    const top = u < 0.45, y = top ? 0.05 + 0.3 * r() : -HG.h + 0.4 * r(), x = (2 * r() - 1) * HG.w(y) * 0.95;
+    if (top ? y > 0.05 + 0.28 * (Math.abs(x) / HG.w(y)) ** 0.5 + 0.02 : y < -HG.h + 0.38 * (1 - (x / 0.55) ** 2)) return [x, y, 2 + 0.35 + 0.3 * r()];
+  }
+}
+
+// a tree: its trunk and boughs (part 0, first), its twigs (part 1), then its blossom (part 2); a fixed branching
+const TREE = (() => {
+  const rs = mulberry32(0x7ee5), seg = [], tips = [];
+  const grow = (x, y, a, L, d) => {
+    const x2 = x + L * Math.sin(a), y2 = y + L * Math.cos(a); seg.push([x, y, x2, y2, d]);
+    if (d >= 7) { tips.push([x2, y2]); return; }
+    const sp = 0.42 + 0.12 * rs();
+    grow(x2, y2, a - sp + 0.08 * (rs() - 0.5), L * (0.7 + 0.08 * rs()), d + 1);
+    grow(x2, y2, a + sp + 0.08 * (rs() - 0.5), L * (0.7 + 0.08 * rs()), d + 1);
+  };
+  grow(0, -0.98, 0, 0.5, 0);
+  const pick = (lo, hi) => { const S = seg.filter((q) => q[4] >= lo && q[4] <= hi), w = S.map((q) => Math.hypot(q[2] - q[0], q[3] - q[1]) * (1.6 - 0.15 * q[4])); return { S, w, tot: w.reduce((a, b) => a + b, 0) }; };
+  return { low: pick(0, 3), high: pick(4, 7), tips };
+})();
+function treePoint(r, part = -1) {
+  const pt = part < 0 ? pickPart(r, [0.32, 0.28, 0.4]) : part;
+  if (pt === 2) { const [tx, ty] = TREE.tips[Math.floor(r() * TREE.tips.length)], a = r() * 2 * Math.PI, d = 0.07 * Math.sqrt(r()); return [tx + d * Math.cos(a), ty + d * Math.sin(a), 2 + 0.45 + 0.5 * r()]; }
+  const B = pt === 0 ? TREE.low : TREE.high; let k = r() * B.tot, i = 0; while (i < B.S.length - 1 && k > B.w[i]) { k -= B.w[i]; i++; }
+  const [x0, y0, x1, y1, d] = B.S[i], s = r(), th = 0.032 * Math.pow(0.68, d), dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, g = gauss(r) * th;
+  return [x0 + dx * s - (dy / l) * g, y0 + dy * s + (dx / l) * g, pt + 0.8];
+}
+
+export const SHAPES = {
+  heart: { point: heartPoint, order: [1, 0, 2], share: [0.3, 0.3, 0.4], white: [0.15, 0.15, 0.1], boost: [1.2, 1.2, 0.8], ext: [0.97, 0.95], size: 1.1 },
+  butterfly: { point: butterflyPoint, order: [2, 1, 0], share: [0.42, 0.42, 0.16], white: [0.05, 0.05, 0.3], boost: [1.35, 1.35, 0.9], ext: [0.95, 0.95], size: 1.1 },
+  notes: { point: notesPoint, order: [1, 0, 2], share: [0.25, 0.45, 0.3], white: [0.2, 0.3, 0.2], boost: [1.1, 1.1, 1], ext: [0.8, 1.0], size: 1.1 },
+  hourglass: { point: hourglassPoint, order: [2, 1, 0], share: [0.3, 0.35, 0.35], white: [0.1, 0.35, 0.4], boost: [0.9, 1.2, 1], ext: [0.76, 0.95], size: 1.1 },
+  tree: { point: treePoint, order: [0, 1, 2], share: [0.32, 0.28, 0.4], white: [0, 0.05, 0.45], boost: [1.1, 1, 1.05], ext: [1.0, 1.0], size: 1.1 },
+  blackhole: { point: blackHolePoint, order: [1, 0, 2], share: [0.46, 0.14, 0.4], white: [0, 0.5, 0], boost: [1, 1.5, 1], ext: [1.65, 0.95], size: 1 },
+  moon: { point: moonPoint, order: [1, 0, 2], share: [0.55, 0.15, 0.3], white: [0.35, 0.6, 0], boost: [1, 1.35, 0.55], ext: [0.85, 0.85], size: 1.15 },
+  rose: { point: rosePoint, order: [0, 1, 2], share: [0.33, 0.37, 0.3], white: [0, 0.3, 0.2], boost: [0.9, 1.25, 1.05], ext: [0.6, 1.0], size: 1.1 },
+};
+export const SHAPE_IDS = Object.keys(SHAPES);
 
 const DUSTNOTES_VERT = riverVariant('',
 `  vec2 S = vec2(ku * uAspect, uLineY + 0.012);
@@ -1000,9 +1167,9 @@ export function createFloat() {
     if (kind === 'riverrise') Object.assign(ru, { uGrow: U(R.grow), uClimbK: U(R.climb.k), uClimbP: U(R.climb.pow), uClimbD: U(R.climb.delay), uRMax: U(0.2), uTop: U(FLOAT.region.top) });
     if (kind === 'galaxy' || kind === 'galaxies') Object.assign(ru, { uArms: U(R.arms), uOmP: U(R.omega), uInT: U(R.inT), uFlat: U(R.tilt.flat), uTurn: U(R.tilt.turn), uCore: U(1.5) });
     if (kind === 'galaxies') Object.assign(ru, { uRoom: U(0), uCen: U(0), uRc: U(0.05), uM0: U(R.m0), uOld: U(1) });
-    if (kind === 'shape') Object.assign(ru, { uRoom: U(0), uCen: U(0), uOld: U(1), uPhi: U(0), uPhi2: U(0), uAx: U(R.ax[0]), uFlash: U(0), uSettle: U(R.settle), uPartK: U(new THREE.Vector3(1, 1, 1)) });
+    if (kind === 'shape') Object.assign(ru, { uRoom: U(0), uCen: U(0), uOld: U(1), uPhi: U(0), uPhi2: U(0), uAx: U(R.ax[0]), uFlash: U(0), uSettle: U(R.settle), uPartK: U(new THREE.Vector3(1, 1, 1)), uPartW: U(new THREE.Vector3()), uPartB: U(new THREE.Vector3(1, 1, 1)) });
     const m = mat(ru, kind === 'river' ? RIVER_VERT : kind === 'riverrise' ? RISE_VERT : kind === 'galaxy' ? GALAXY_VERT : kind === 'dustnotes' ? DUSTNOTES_VERT : kind === 'shape' ? SHAPE_VERT : GROW_VERT, RIVER_FRAG, additive);
-    let g = null, pts = null, times = null, piece, act = null, grow = null, phases = null, madeTall = null;
+    let g = null, pts = null, times = null, piece, act = null, grow = null, phases = null, madeTall = null, madeShape = null;
     const scene = new THREE.Scene();
     // the growing galaxy: how much of the piece's music has been played by t (each note's light, velocity evened out
     // in busy passages, coming in over 1.2 s), as a share of all of it; and the piece's length
@@ -1019,7 +1186,7 @@ export function createFloat() {
       };
       return { at, tot, len, join: (i) => (cum[i] + 0.5 * w[i]) / tot };
     }
-    function make(pc, handOf, tall = false) {
+    function make(pc, handOf, tall = false, shapeId = 'blackhole') {
       if (pts) { scene.remove(pts); g.dispose(); }
       const notes = (pc && pc.notes ? pc.notes : []).slice().sort((x, y) => x.onset - y.onset), list = [];
       const rnd = mulberry32(0x5eed1e), B = R.busy, rg = mulberry32(0x9e7e5);
@@ -1032,7 +1199,7 @@ export function createFloat() {
         while (notes[lo].onset < n.onset - B.win) lo++;
         while (hi < notes.length && notes[hi].onset <= n.onset + B.win) hi++;
         const f = Math.min(B.max ?? 1, Math.pow(B.ref / ((hi - lo) / (2 * B.win)), B.pow)), kf = Math.max(B.min, f);   // (B.max: a sparse passage may give more)
-        const vel = n.vel ?? 0.7, k = Math.max(3, Math.round((R.grains[0] + (R.grains[1] - R.grains[0]) * Math.min(1, vel)) * kf)), ns = rnd(), hand = handOf ? handOf(n) : (n.pitch < 60 ? 1 : 0);
+        const vel = n.vel ?? 0.7, k = Math.max(3, Math.round((R.grains[0] + (R.grains[1] - R.grains[0]) * Math.min(1, vel)) * kf * (kind === 'shape' && tall ? R.tall.grains : 1))), ns = rnd(), hand = handOf ? handOf(n) : (n.pitch < 60 ? 1 : 0);
         const span = Math.min(n.dur || 0.3, 1.6) * 0.8;   // (a held note keeps letting its light go: a thread as long as it sounds)
         // (the rising river: a new eddy after a pause, or when this one has been fed long enough)
         if (gen && (n.onset - gen.last > R.gen.gap || n.onset - gen.t0 > R.gen.span)) gen = null;
@@ -1047,7 +1214,8 @@ export function createFloat() {
       // (the hidden shape: each grain's place in the picture and its random depth; the piece's span for the turn)
       const T = kind === 'shape' ? new Float32Array(Math.max(1, list.length) * 4) : null;
       if (T) {
-        const rs = mulberry32(0xb1ac0), D = R.depth, P = R.phases;
+        const rs = mulberry32(0xb1ac0), D = R.depth, P = R.phases, SH = SHAPES[shapeId] || SHAPES.blackhole;
+        ru.uPartW.value.set(...SH.white); ru.uPartB.value.set(...SH.boost);
         const first = notes.length ? notes[0].onset : 0, last = notes.length ? notes[notes.length - 1].onset : 1, len = last - first;
         if (tall || len < P.minLen) phases = [{ t0: first, tR: Math.min(last + R.reveal.after, tall ? first + R.tall.at : 1e9), part: -1 }];
         else {
@@ -1058,18 +1226,18 @@ export function createFloat() {
             return best < 0 ? c : ons[best] + Math.min(R.reveal.after, 0.8 * bg);
           };
           const [c1, c2] = P.at.map(cut);
-          phases = [{ t0: first, tR: c1, part: 1 }, { t0: c1 + P.hold, tR: c2, part: 0 }, { t0: c2 + P.hold, tR: last + R.reveal.after, part: 2 }];
+          phases = [{ t0: first, tR: c1, part: SH.order[0] }, { t0: c1 + P.hold, tR: c2, part: SH.order[1] }, { t0: c2 + P.hold, tR: last + R.reveal.after, part: SH.order[2] }];
         }
         const cnt = [0, 0, 0];
         list.forEach((r) => {
           let k = phases.findIndex((ph) => r[0] <= ph.tR); if (k < 0) k = phases.length - 1;
-          const [x, y, w] = blackHolePoint(rs, phases[k].part), gz = (rs() + rs() + rs() + rs() - 2) / 0.577; r.push(x, y, D * 0.6 * gz, w); cnt[Math.floor(w)]++;   // (its depth soft-edged, about normal: no hard-edged slab or tube when turned)
+          const [x, y, w] = SH.point(rs, phases[k].part), gz = (rs() + rs() + rs() + rs() - 2) / 0.577; r.push(x, y, D * 0.6 * gz, w); cnt[Math.floor(w)]++;   // (its depth soft-edged, about normal: no hard-edged slab or tube when turned)
         });
         // (in phases each part gets the grains of its own stretch of music: their light evened out to the design)
         const tot = cnt[0] + cnt[1] + cnt[2] || 1;
-        ru.uPartK.value.set(...[0, 1, 2].map((i) => (phases.length > 1 && cnt[i] ? Math.max(0.4, Math.min(2.2, Math.pow(P.share[i] / (cnt[i] / tot), P.pow))) : 1)));
+        ru.uPartK.value.set(...[0, 1, 2].map((i) => (phases.length > 1 && cnt[i] ? Math.max(0.4, Math.min(2.2, Math.pow(SH.share[i] / (cnt[i] / tot), P.pow))) : 1)));
       }
-      madeTall = tall;
+      madeTall = tall; madeShape = shapeId;
       list.sort((x, y) => x[0] - y[0]);
       const N = list.length, E = new Float32Array(Math.max(1, N) * 4), Sd = new Float32Array(Math.max(1, N) * 4), Gd = new Float32Array(Math.max(1, N) * 2);
       times = new Float32Array(N);
@@ -1094,7 +1262,7 @@ export function createFloat() {
     const galK = (o) => { const G = FLOAT.galSize, v = Number.isFinite(o.galSize) ? Math.max(0, Math.min(1, o.galSize)) : G.def; return G.k[0] + (G.k[1] - G.k[0]) * v; };
     return {
       update(o, tb) {
-        if (piece !== o.piece || !g || (kind === 'shape' && madeTall !== !!o.tall)) { piece = o.piece; make(o.piece, o.handOf, !!o.tall); }
+        if (piece !== o.piece || !g || (kind === 'shape' && (madeTall !== !!o.tall || madeShape !== (o.shape || 'blackhole')))) { piece = o.piece; make(o.piece, o.handOf, !!o.tall, o.shape || 'blackhole'); }
         const { t, aspect, tall } = o, u = ru, am = kind === 'dustnotes' ? 1 : Math.max(0, Math.min(1, o.amount)), A = R.amount;   // (the dust notes: not the In the dark amount)
         { const on = kind !== 'dustnotes' && !!o.plume; if (!!m.defines.PLUME !== on) { if (on) m.defines.PLUME = 1; else delete m.defines.PLUME; m.needsUpdate = true; } }   // (Notes "Dust": PLUME)
         u.uT.value = t; u.uKick.value = tb.kick(t); u.uPulse.value = Math.min(1.2, tb.pulse(t)); u.uAmt.value = am;
@@ -1119,7 +1287,8 @@ export function createFloat() {
           // the hidden shape: in the middle of the dark side (Side light) or above the keys (Room light), as large as fits;
           // turned (1 - u^pow) of the way at share u of the piece, face-on reveal.after s after the last note, a flash then
           const gx = (o.room || o.center ? R.mid.room : tall ? R.mid.u.tall : R.mid.u.wide) * aspect, gy = o.lineY + R.mid.h * (1.0 - o.lineY), gk = galK(o);
-          const Rf = Math.max(0.03, Math.min((R.r[0] + (R.r[1] - R.r[0]) * am) * gk, Math.min(gx, aspect - gx) * 0.97 / 1.65, (gy - o.lineY - 0.03) / 0.95, (1.0 - gy) / 0.95));
+          const SHD = SHAPES[o.shape] || SHAPES.blackhole, SHX = SHD.ext;   // (the shape's half width and half height, in its units)
+          const Rf = Math.max(0.03, Math.min((R.r[0] + (R.r[1] - R.r[0]) * am) * gk * SHD.size, Math.min(gx, aspect - gx) * 0.97 / SHX[0], (gy - o.lineY - 0.03) / SHX[1], (1.0 - gy) / SHX[1]));
           u.uPx.value *= Math.pow(gk, FLOAT.galSize.px);
           u.uPoolR.value = Rf; u.uPool.value.set(gx, gy);
           // the phase t is in (or the hold after its reveal): turned (1 - u^pow) of the way, a later phase first turning
