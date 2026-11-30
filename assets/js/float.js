@@ -53,6 +53,7 @@
 // every grain of the river is placed by its own age, so everything is drawn from the music time t alone (no state
 // carried from frame to frame) and a video export, which draws its frames out of order, shows what playback shows.
 import * as THREE from '../vendor/three.min.js?v=7';
+import { mozartPoint, MOZART } from './shape-mozart.js?v=1';
 
 export const FLOAT_KINDS = ['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'riverrise', 'galaxy', 'galaxies', 'shape', 'flakes'];
 // the choices that are gone (Silk ribbon, Glass drops) and what an old save of them becomes
@@ -802,6 +803,7 @@ export const SHAPES = {
   blackhole: { point: blackHolePoint, order: [1, 0, 2], share: [0.46, 0.14, 0.4], white: [0, 0.5, 0], boost: [1, 1.5, 1], ext: [1.65, 0.95], size: 1 },
   moon: { point: moonPoint, order: [1, 0, 2], share: [0.55, 0.15, 0.3], white: [0.35, 0.6, 0], boost: [1, 1.35, 0.55], ext: [0.85, 0.85], size: 1.15 },
   rose: { point: rosePoint, order: [0, 1, 2], share: [0.33, 0.37, 0.3], white: [0, 0.3, 0.2], boost: [0.9, 1.25, 1.05], ext: [0.6, 1.0], size: 1.1 },
+  mozart: { point: mozartPoint, ...MOZART },   // (Mozart in profile, after Posch's medallion of 1789: shape-mozart.js)
 };
 export const SHAPE_IDS = Object.keys(SHAPES);
 

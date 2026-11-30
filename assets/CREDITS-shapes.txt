@@ -1,0 +1,10 @@
+Pictures traced for the Hidden shape (In the dark: Hidden shape, Shape choice)
+
+shape-mozart.js (Mozart)
+  Leonhard Posch (1750-1831), "Wolfgang Amadeus Mozart", carved wood relief medallion, 1789
+  (Collection of Ancient Musical Instruments, Kunsthistorisches Museum, Vienna).
+  Photograph on Wikimedia Commons: https://commons.wikimedia.org/wiki/File:Mozart_Poch.png
+  (file: https://upload.wikimedia.org/wikipedia/commons/3/3c/Mozart_Poch.png, 1650 x 1906 px)
+  Licence on the file page: {{PD-Art|PD-old-auto-expired|deathyear=1831}}: public domain (the artist died in 1831).
+  The figure's outline, the carving's lines and an even fill were traced from it as points by
+  tools/build_mozart_shape.py.

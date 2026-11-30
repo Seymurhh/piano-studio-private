@@ -72,7 +72,7 @@ const SLIP = { color: '#2a1a0f', grain: 0.6, roughness: 0.38 };
 // ("Sheet music + hands"), keys ("Keys + hands", whose white keys under its own bright light take it more softly).
 const POOL = { comb: { w: 6, floor: 0.34, back: 0.6, peak: 0.9, room: 0.7 }, keys: { w: 9, floor: 0.42, back: 0.75, peak: 1, room: 0.7 }, dt: 0.1, reach: 0.35, sigma: 0.5 };
 // How brightly a played key glows in its hand's colour, for its heat: [black key, white key], per picture.
-const KEY_GLOW = { comb: [0.8, 0.5], keys: [0.7, 0.32] };
+const KEY_GLOW = { comb: [0.8, 0.3], keys: [0.7, 0.14] };   // (30 Nov: white keys 0.5/0.32 -> 0.3/0.14: their glow, now at the back end, burned out to white)
 // The burst as a key is struck (the "Flash at the keys" slider, o.flash: 0 none, 1 its usual strength, 1.5 by default):
 // from the onset it is full for about 0.1 s and gone by about 0.35 s (shape: a share `fast` falling as
 // exp(-(age / tau)^pow), the rest as exp(-age / tail)), times vel[0] + vel[1] * the note's velocity. It lights the key's
@@ -80,8 +80,24 @@ const KEY_GLOW = { comb: [0.8, 0.5], keys: [0.7, 0.32] };
 // most tintMax), throws a pool of light round the key (light: the point light's intensity per unit of burst [Sheet music
 // + hands, Keys + hands], held: its share of the steady held glow; at y above the keys, z along them, reaching `dist`)
 // and onto the fingertip that struck it (tip: the skin's own glow there, handmesh.js uTipBurst). A pure function of t.
-const BURST = { fast: 0.8, tau: 0.15, pow: 1.6, tail: 0.5, vel: [0.35, 0.9], glow: { comb: [1.0, 0.5], keys: [1.6, 0.45] }, tint: { comb: [0, 0.3], keys: [0, 0.45] }, tintMax: 0.7,
-  light: [9, 3.5], held: [1, 0.45], y: 1.6, z: 1.9, dist: 6, tip: 0.7 };
+const BURST = { fast: 0.8, tau: 0.15, pow: 1.6, tail: 0.5, vel: [0.35, 0.9], glow: { comb: [1.0, 0.25], keys: [1.6, 0.2] }, tint: { comb: [0, 0.1], keys: [0, 0.12] }, tintMax: 0.25,
+  light: [6, 3], held: [1, 0.45], y: 1.05, z: 0.6, dist: 5.5, tip: 0.7 };
+// (natural light, 30 Nov 2026: the user found the lit keys and lights unnatural and asked for realistic reflections.)
+// A played key no longer turns into a block of its hand's colour: it stays a key, and the light comes from where its
+// note lands, at the back: its glow (emissive) is strongest at the key's back end and falls off toward the front (KEY_LIT:
+// fall, the length over which it falls to 1/e, units; edge, what is left at the front), its own colour only slightly
+// tinted (tint above), and the burst's point light sits at the landing point, low over the back of the key (y, z above),
+// lighting the key's top, its neighbours and the finger with a natural fall-off. The flare there is smaller (FLARE: size
+// [base, per heat], strength).
+const KEY_LIT = { fall: 1.5, edge: 0.12 };
+const FLARE = { size: [0.32, 0.6], k: 0.6 };
+// Reflections (KEY_REFL): the glossy key tops reflect the falling notes, their light and the glowing line, as a mirror
+// would (the scene's layer REFL_LAYER drawn from the camera mirrored in the plane of the white keys' tops, at res of the
+// picture's size, into a texture with mip levels), by the Fresnel law of a plastic (F0) seen at that angle, times k per
+// [black, white] (the black keys' polished coat reflects more), blurred by bias mip levels [black, white] (the white
+// keys are a little rougher); only on the tops (up: how upright the surface must be).
+const KEY_REFL = { res: 0.5, F0: 0.04, k: [2.2, 1.2], bias: [0.6, 2.6], up: [0.8, 0.95] };
+const REFL_LAYER = 3;
 const burstAt = (age) => (age < 0 ? 0 : BURST.fast * Math.exp(-((age / BURST.tau) ** BURST.pow)) + (1 - BURST.fast) * Math.exp(-age / BURST.tail));
 // The walnut grain (floor and key slip): a share either way (-0.5 .. 0.5) at world point p.
 const GRAIN_GLSL = `
@@ -659,13 +675,35 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   bed.position.set(cx, -1.25, 3.2); bed.receiveShadow = true; scene.add(bed);
   const seamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(style.seam).multiplyScalar(2.2), toneMapped: false });
   const seam = new THREE.Mesh(new THREE.BoxGeometry(width + 60, 0.05, 0.05), seamMat);
-  seam.position.set(cx, Y0 - 0.02, PLANE_Z + 0.04); scene.add(seam);
+  seam.position.set(cx, Y0 - 0.02, PLANE_Z + 0.04); scene.add(seam); seam.layers.enable(REFL_LAYER);
   const back = new THREE.Mesh(new THREE.BoxGeometry(width + 60, 1.3, 0.3), lacquer); // the strip of case behind the keys
   back.position.set(cx, Y0 - 0.7, PLANE_Z - 0.22); scene.add(back);
 
   const whiteGeo = new THREE.RoundedBoxGeometry(0.94, 1, 6.2, 2, 0.06).translate(0, -0.5, 3.1);
   const blackGeo = new THREE.RoundedBoxGeometry(LAY.blackW, 0.72, 3.95, 2, 0.08).translate(0, -0.36, 1.975);
   const keys = [];
+  // the reflections' texture and the mirrored camera (KEY_REFL), and the keys' shader hook: the glow from the back end
+  // (KEY_LIT) and the reflection on the tops
+  const reflRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: true });
+  const reflCam = new THREE.PerspectiveCamera(); reflCam.matrixAutoUpdate = false; reflCam.matrixWorldAutoUpdate = false; reflCam.layers.set(REFL_LAYER);
+  const reflU = { tRefl: { value: reflRT.texture }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 } };
+  const mirrorY = new THREE.Matrix4().makeScale(1, -1, 1), reflSize = new THREE.Vector2(), reflClear = new THREE.Color();
+  const keyHook = (black) => (sh) => {
+    Object.assign(sh.uniforms, reflU, { uReflK: { value: KEY_REFL.k[black ? 0 : 1] }, uReflBias: { value: KEY_REFL.bias[black ? 0 : 1] }, uLitFall: { value: KEY_LIT.fall }, uLitEdge: { value: KEY_LIT.edge } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vKR; varying float vKZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvKR = (modelMatrix * vec4(transformed, 1.0)).xyz; vKZ = position.z;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vKR; varying float vKZ; uniform sampler2D tRefl; uniform mat4 uReflMat; uniform float uReflOn, uReflK, uReflBias, uLitFall, uLitEdge;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix(uLitEdge, 1.0, exp(-vKZ / uLitFall));')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        if (uReflOn > 0.5) {
+          vec3 nV = normalize(normal), upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          float top = smoothstep(${KEY_REFL.up[0].toFixed(2)}, ${KEY_REFL.up[1].toFixed(2)}, dot(nV, upV));
+          vec4 rc = uReflMat * vec4(vKR, 1.0); vec2 ruv = rc.xy / rc.w * 0.5 + 0.5;
+          float inside = smoothstep(0.0, 0.03, ruv.x) * smoothstep(1.0, 0.97, ruv.x) * smoothstep(0.0, 0.03, ruv.y) * smoothstep(1.0, 0.97, ruv.y);
+          float ct = clamp(dot(nV, normalize(vViewPosition)), 0.0, 1.0), fr = ${KEY_REFL.F0.toFixed(3)} + (1.0 - ${KEY_REFL.F0.toFixed(3)}) * pow(1.0 - ct, 5.0);
+          reflectedLight.indirectSpecular += texture2D(tRefl, ruv, uReflBias).rgb * fr * uReflK * top * inside;
+        }`);
+  };
   // (black key shine, 30 Nov: the user found the black keys too dark, then preferred a shine to lines of light on
   // them: "add shiny effect those keys so they get shine when they see the light") the black keys are polished: a
   // smoother lacquer and a mirror-like clear coat, so they catch the lamp, the room and the lit keys' flashes in
@@ -676,6 +714,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     const black = isBlack(p);
     const mat = new THREE.MeshPhysicalMaterial({ color: black ? '#070707' : '#f3efe8', roughness: black ? BLACK_SHINE.rough : 0.32, clearcoat: black ? 1 : 0.6, clearcoatRoughness: black ? BLACK_SHINE.coat : 0.12, emissive: '#000000' });
     if (black) { mat.envMapIntensity = BLACK_SHINE.env; mat.specularIntensity = BLACK_SHINE.spec; }
+    mat.onBeforeCompile = keyHook(black); mat.customProgramCacheKey = () => `key-lit-refl-${black ? 1 : 0}`;
     const m = new THREE.Mesh(black ? blackGeo : whiteGeo, mat);
     m.position.set(KX[p], black ? 0.58 : 0, 0);
     m.castShadow = true; m.receiveShadow = true;
@@ -703,6 +742,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     uL0: { value: C(style.left[0]) }, uL1: { value: C(style.left[1]) }, uL2: { value: C(style.left[2]) }, uL3: { value: C(style.left[3]) }, uSideF: SIDE_U.uSideF, uSideG: SIDE_U.uSideG };
   const notes = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: noteU, vertexShader: NOTE_VERT, fragmentShader: NOTE_FRAG,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: true }));
+  notes.layers.enable(REFL_LAYER);   // (seen in the keys' reflections)
   notes.frustumCulled = false; notes.renderOrder = 3; notes.visible = !combined || !!opts.bars;
   scene.add(notes);
   // ---- or the same notes as jellyfish (opts.noteLook 'jelly'; JELLY): the bell's width, kept clear of the notes struck
@@ -752,7 +792,7 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
 
   // ---- flares where the notes meet the keys, and embers
   const flareMat = new THREE.SpriteMaterial({ map: dot, color: '#ffb060', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const flares = Array.from({ length: 24 }, () => { const s = new THREE.Sprite(flareMat.clone()); s.visible = false; s.renderOrder = 4; scene.add(s); return s; });
+  const flares = Array.from({ length: 24 }, () => { const s = new THREE.Sprite(flareMat.clone()); s.visible = false; s.layers.enable(REFL_LAYER); s.renderOrder = 4; scene.add(s); return s; });
   const EMBERS = 1600;
   const eg = new THREE.BufferGeometry();
   eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(EMBERS * 3), 3));
@@ -1165,9 +1205,9 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     for (const [p, s] of lit) {
       if (fi >= flares.length) break;
       const f = flares[fi++]; f.visible = true;
-      const fh = Math.min(1.6, s.heat), sz = 0.55 + 1.1 * fh;   // (capped: the burst shows on the keys, not as a bigger flare)
+      const fh = Math.min(1.6, s.heat), sz = FLARE.size[0] + FLARE.size[1] * fh;   // (capped: the burst shows on the keys, not as a bigger flare)
       f.position.set(KX[p], base.y + 0.1 * tiltUp.y + 0.45 * tiltN.y, base.z + 0.1 * tiltUp.z + 0.45 * tiltN.z); f.scale.set(sz * 1.5, sz, 1);
-      f.material.color.copy(handCol[s.hand]).lerp(whiteHot[s.hand], 0.15).multiplyScalar(0.3 + 0.75 * fh);
+      f.material.color.copy(handCol[s.hand]).lerp(whiteHot[s.hand], 0.15).multiplyScalar((0.3 + 0.75 * fh) * FLARE.k);
     }
     for (; fi < flares.length; fi++) flares[fi].visible = false;
     // (the brightest lit keys, for what reflects them: stage.js, float.js)
@@ -1220,6 +1260,18 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
     wallU.uPedal.value += (pd - wallU.uPedal.value) * 0.5;
     wallU.uEnergy.value = energy;
     seamMat.color.set(style.seam).multiplyScalar(1.6 + 1.4 * Math.min(1, energy) + 0.6 * pd);
+    // the reflections: the notes, their light and the line, drawn from the camera mirrored in the keys' top plane (y 0)
+    if (o.renderer) {
+      const R = o.renderer; camera.updateMatrixWorld(); R.getDrawingBufferSize(reflSize);
+      const w = Math.max(16, Math.round(reflSize.x * KEY_REFL.res)), h = Math.max(16, Math.round(reflSize.y * KEY_REFL.res * (o.reflH ?? 1)));
+      if (reflRT.width !== w || reflRT.height !== h) reflRT.setSize(w, h);
+      reflCam.projectionMatrix.copy(camera.projectionMatrix); reflCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+      reflCam.matrixWorld.multiplyMatrices(mirrorY, camera.matrixWorld); reflCam.matrixWorldInverse.copy(reflCam.matrixWorld).invert();
+      const prev = R.getRenderTarget(), ac = R.autoClear; R.getClearColor(reflClear); const ca = R.getClearAlpha();
+      R.setRenderTarget(reflRT); R.autoClear = true; R.setClearColor(0x000000, 1); R.render(scene, reflCam);
+      R.setRenderTarget(prev); R.autoClear = ac; R.setClearColor(reflClear, ca);
+      reflU.uReflMat.value.multiplyMatrices(reflCam.projectionMatrix, reflCam.matrixWorldInverse); reflU.uReflOn.value = 1;
+    } else reflU.uReflOn.value = 0;
     return { energy };
   }
 
