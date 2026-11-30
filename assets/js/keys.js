@@ -666,32 +666,20 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
   const whiteGeo = new THREE.RoundedBoxGeometry(0.94, 1, 6.2, 2, 0.06).translate(0, -0.5, 3.1);
   const blackGeo = new THREE.RoundedBoxGeometry(LAY.blackW, 0.72, 3.95, 2, 0.08).translate(0, -0.36, 1.975);
   const keys = [];
-  // (black key edges, 30 Nov: the user found the black keys too dark: "lightning thin lines to the top line of black keys
-  // giving ambient light") thin lines of light along each black key's two top edges and its front top edge, as if
-  // catching a faint light from above, brightest at the front; lit in its hand's colour while played. EDGE: colour,
-  // how thick (units), the light at 1 on the slider, how much at the back (share), the played key's boost.
-  const EDGE = { color: [0.62, 0.74, 1.0], w: 0.035, k: 1.0, back: 0.1, play: 2.2 };
-  const edgeGeo = (() => {
-    const hw = LAY.blackW / 2 - 0.055, z0 = 0.3, z1 = 3.86, w = EDGE.w, y = 0.004, P = [], C = [];
-    const fz = (z) => EDGE.back + (1 - EDGE.back) * Math.pow(Math.max(0, (z - z0) / (z1 - z0)), 1.5);
-    const quad = (a, b, c, d) => { for (const v of [a, b, c, a, c, d]) { P.push(v[0], v[1], v[2]); const f = fz(v[2]); C.push(f, f, f); } };
-    for (const s of [-1, 1]) { const x = s * hw; quad([x - w / 2, y, z0], [x + w / 2, y, z0], [x + w / 2, y, z1], [x - w / 2, y, z1]); }
-    quad([-hw, y, z1 - w / 2], [hw, y, z1 - w / 2], [hw, y, z1 + w / 2], [-hw, y, z1 + w / 2]);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-    return g;
-  })();
-  const edgeCol = new THREE.Color(...EDGE.color);
+  // (black key shine, 30 Nov: the user found the black keys too dark, then preferred a shine to lines of light on
+  // them: "add shiny effect those keys so they get shine when they see the light") the black keys are polished: a
+  // smoother lacquer and a mirror-like clear coat, so they catch the lamp, the room and the lit keys' flashes in
+  // bright glints along their tops and edges. BLACK_SHINE: their roughness, clear coat roughness, how strongly they
+  // reflect the room (envMapIntensity) and their specular strength.
+  const BLACK_SHINE = { rough: 0.12, coat: 0.03, env: 2.2, spec: 1.0 };
   for (let p = A0; p <= C8; p++) {
     const black = isBlack(p);
-    const mat = new THREE.MeshPhysicalMaterial({ color: black ? '#070707' : '#f3efe8', roughness: black ? 0.25 : 0.32, clearcoat: black ? 1 : 0.6, clearcoatRoughness: 0.12, emissive: '#000000' });
+    const mat = new THREE.MeshPhysicalMaterial({ color: black ? '#070707' : '#f3efe8', roughness: black ? BLACK_SHINE.rough : 0.32, clearcoat: black ? 1 : 0.6, clearcoatRoughness: black ? BLACK_SHINE.coat : 0.12, emissive: '#000000' });
+    if (black) { mat.envMapIntensity = BLACK_SHINE.env; mat.specularIntensity = BLACK_SHINE.spec; }
     const m = new THREE.Mesh(black ? blackGeo : whiteGeo, mat);
     m.position.set(KX[p], black ? 0.58 : 0, 0);
     m.castShadow = true; m.receiveShadow = true;
     scene.add(m); keys[p] = { mesh: m, black, base: mat.color.clone() };
-    if (black) {
-      const e = new THREE.Mesh(edgeGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }));
-      e.renderOrder = 2; e.visible = false; m.add(e); keys[p].edge = e;
-    }
   }
 
   // ---- the notes: one instanced quad per note, drawn as molten glass by the shader
@@ -1170,14 +1158,6 @@ export function buildKeys(T, { canvasTex, dot, env }, piece, opts = {}) {
         m.material.emissive.copy(litCol[s.hand]).multiplyScalar(s.hold * GLOW[g] + s.burst * BG[g]);
         m.material.color.copy(k.base).lerp(tintCol[s.hand], Math.min(BURST.tintMax, BT[g] * (s.burst + 0.5 * s.hold)));
       } else { m.material.emissive.setRGB(0, 0, 0); m.material.color.copy(k.base); }
-      if (k.edge) {   // (the black key's edge lines: Light on the black keys)
-        const ek = Number.isFinite(o.blackEdge) ? Math.max(0, Math.min(1, o.blackEdge)) : 0;
-        k.edge.visible = ek > 0;
-        if (ek > 0) {
-          const h = s ? Math.min(1, s.heat) : 0;
-          k.edge.material.color.copy(edgeCol).lerp(litCol[s ? s.hand : 0], 0.85 * h).multiplyScalar(EDGE.k * ek * (1 + EDGE.play * h));
-        }
-      }
     }
     // flares and the light they throw
     let fi = 0;

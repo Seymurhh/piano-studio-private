@@ -36,8 +36,13 @@
 //           and maybe chosen for others"): a deep field of stars drifting slowly past (three depths, the nearer faster),
 //           mostly faint specks, a few bright ones with a soft glow and fine glints, twinkling gently and swelling a
 //           little on the beats, over a very faint haze of coloured nebula. Only where the picture is dark (never over
-//           the keys, the hands, the falling notes or lit paper), above the keys, and with Side light only in the dark
-//           side. Shown behind the galaxies (o.stars 'galaxies', the default), behind every look ('all'), or not ('off').
+//           the keys, the hands, the falling notes or lit paper), above the keys, across the whole background. Shown behind the galaxies (o.stars 'galaxies', the default), behind every look ('all'), or not ('off').
+//   shape   "Hidden shape" (30 Nov 2026, a test: the user's idea of a shape the music builds that the viewer only
+//           recognises at the end): every note's dust flies to a point of a hidden picture (for now a black hole: a dark
+//           shadow, a thin bright ring, the disk across it and the far side of the disk bent over the top and below),
+//           each point also given a random depth. The cloud turns slowly in 3D, so while it is turned it is a shapeless
+//           nebula; the turn eases back to face-on as the piece ends, and at the last notes every point falls into place
+//           and the picture appears, with a soft flash. Like Growing galaxy, it also shows in Room light.
 //   flakes  "Gold flakes": a slow swirl of many tiny flakes of gold leaf and mica, tumbling; each flashes briefly as it
 //           turns toward the lamp, denser and faster with the music's loudness.
 //
@@ -49,7 +54,7 @@
 // carried from frame to frame) and a video export, which draws its frames out of order, shows what playback shows.
 import * as THREE from '../vendor/three.min.js?v=7';
 
-export const FLOAT_KINDS = ['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'riverrise', 'galaxy', 'galaxies', 'flakes'];
+export const FLOAT_KINDS = ['none', 'mist', 'bubbles', 'mistbubbles', 'river', 'riverrise', 'galaxy', 'galaxies', 'shape', 'flakes'];
 // the choices that are gone (Silk ribbon, Glass drops) and what an old save of them becomes
 export const FLOAT_OLD = { ribbon: 'river', drops: 'mist', smoke: 'mist', marble: 'river', pour: 'river', swirl: 'river' };
 
@@ -106,7 +111,23 @@ export const FLOAT = {
   // how fast the far stars drift (picture heights a second, x and y; the nearest 2 times as fast); gain per picture; neb,
   // the nebula haze's light per picture (0: none) and scale (its clouds' size, picture heights); show: the looks that
   // have them with 'galaxies'
-  stars: { dens: 1300, max: 7000, drift: [-0.0045, 0.0016], gain: { keys: 1.0, comb: 0.8 }, neb: { keys: 0.06, comb: 0.045, scale: 0.55 }, show: ['galaxy', 'galaxies'] },
+  stars: { dens: 1300, max: 7000, drift: [-0.0045, 0.0016], gain: { keys: 1.0, comb: 0.8 }, neb: { keys: 0.06, comb: 0.045, scale: 0.55 }, show: ['galaxy', 'galaxies', 'shape'] },
+  // the hidden shape: as the growing galaxy (grains, speed, light, busy); r: its size (picture heights for the shape's
+  // unit, [at amount 0, at 1]); depth: how deep the points are scattered (units of the shape); turn: how far it is turned
+  // at the start (deg, about two axes in the picture: the second turns turn[1] as much) and pow (how late it comes back:
+  // at share u of the piece it is turned (1 - u^pow) of that); ax: the first axis's angle (rad) and how it sways;
+  // settle: how still a grain becomes once in place (its drift kept, share); reveal: s after the last note when it is
+  // face-on, and the flash then
+  shape: { life: 1e5, grains: [40, 90], speed: 0.3, mid: { u: { wide: 0.78, tall: 0.6 }, room: 0.5, h: 0.5 }, r: [0.26, 0.34], depth: 1.25,
+    turn: [140, 0.8], pow: 1.6, ax: [0.6, 0.35], settle: 0.06, reveal: { after: 2.2, flash: 0.9, decay: 2.2, mid: 0.55 },
+    // (30 Nov, the user: "for shorts ... at least 80% at around 30 sec; for wide, it can be separated into phases")
+    // tall: a tall picture (a Short) is face-on `at` s after the first note (recognisable by about 30 s), or at the end
+    // if sooner; wide: a piece of minLen s or more is built in phases, one part each (the ring,
+    // then the disk, then the bent far side), cut at shares `at` of the piece (moved to the longest pause within snap of
+    // it); each phase ends face-on (a smaller flash), holds `hold` s, then turns away over `away` s as the next begins;
+    // share: each part's share of the light as designed (disk, ring, far side), the grains' light evened to it (^pow)
+    tall: { at: 31 }, phases: { at: [0.34, 0.67], snap: 0.08, minLen: 90, hold: 3.5, away: 3.0, share: [0.46, 0.14, 0.4], pow: 0.6 },
+    old: { dens: 900, pow: 0.75, min: 0.15 }, gain: { keys: 3.9, comb: 2.7 }, room: 0.85, amount: { k: 2.76, pow: 0.15 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3, max: 1.8 } },
   // Notes "Dust" on their own: how long a grain lives at most (s), grains per note, light
   dustnotes: { life: 3.2, grains: [24, 56], speed: 0.3, gain: { keys: 4.5, comb: 3.4 }, amount: { k: 1, pow: 1 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
   bubbles: { slots: 2400, gain: { keys: 1.6, comb: 1.1 }, perNote: [3, 16], busy: { win: 3, ref: 3, pow: 0.7, min: 0.25 }, lampFloor: 0.1 },
@@ -558,6 +579,65 @@ vec2 gal(float r, float th) { vec2 q = vec2(cos(th), uFlat * sin(th)) * r; float
 if (!GROW_VERT.includes('vec3(1.0, 0.93, 0.82)')) throw new Error('float.js: the river shader changed');
 // Notes "Dust" on their own (with no In the dark look made of dust): each note's dust rises from its key as a small
 // plume, higher for louder notes and longer while the note is held (its grains leave while it sounds), and fades
+// the hidden shape: aT, its place in the picture (x, y in the shape's units, z its random depth) and its part and light
+// (w: whole part 0 disk, 1 ring, 2 bent far side; fraction: its brightness). uPhi: how far the cloud is turned (about uAx
+// and, uPhi2, the axis across it); the turbulence fades out as a grain settles (kTurb), so the picture is sharp
+const SHAPE_VERT = riverVariant(`attribute vec4 aT;
+uniform float uPhi, uPhi2, uAx, uFlash, uOld, uRoom, uCen, uSettle; uniform vec3 uPartK;
+vec3 turn(vec3 q, vec3 n, float a) { float c = cos(a), s = sin(a); return q * c + cross(n, q) * s + n * dot(n, q) * (1.0 - c); }`,
+`  vec2 S = vec2(ku * uAspect, uLineY + 0.012);
+  float T1 = clamp(length(uPool - S) / (uSpeed * (0.85 + 0.3 * g2)), 0.6, 5.0) + 0.3 * g1;
+#ifdef PLUME
+  T1 += 0.9;   // (Notes "Dust": a little longer, rising first)
+#endif
+  // (each grain turned about its own axis, within 0.9 rad of the cloud's, and by its own share of the turn: turned, the
+  // cloud swirls instead of showing a rigid tube or slab; face-on, all are in place at once)
+  float axi = uAx + 0.9 * (fract(aS.y * 13.7 + aS.w * 3.3) - 0.5), ki = 0.75 + 0.5 * fract(aS.x * 17.1 + aS.z * 2.3);
+  vec3 n1 = vec3(cos(axi), sin(axi), 0.0), n2 = vec3(-sin(axi), cos(axi), 0.0);
+  vec3 q = turn(turn(aT.xyz, n1, uPhi * ki), n2, uPhi2 * ki);
+  vec2 E = uPool + q.xy * uPoolR, p;
+  float kTurb = 1.0 - (1.0 - uSettle) * smoothstep(T1, T1 + 2.5, a);
+  if (a < T1) {
+    float u = a / T1;
+    p.x = mix(S.x, E.x, 0.7 * u + 0.3 * u * u * (3.0 - 2.0 * u));
+    float throwUp = (0.02 + 0.03 * g1) * sin(3.14159 * min(u * 2.2, 1.0)) * (1.0 - u);
+    p.y = mix(S.y, E.y, smoothstep(0.3, 1.0, u)) + throwUp + 0.005 * sin(u * 8.0 + aS.w * 20.0);
+#ifdef PLUME
+    {
+      float hp = (0.06 + 0.12 * aE.w) * (0.7 + 0.6 * g3), qq = smoothstep(0.35, 1.0, u);
+      p.x = mix(S.x + (g2 - 0.5) * (0.012 + 0.04 * smoothstep(0.0, 0.5, u)), E.x, qq * qq * (3.0 - 2.0 * qq));
+      p.y = mix(S.y + hp * smoothstep(0.0, 0.5, u), E.y, qq);
+    }
+#endif
+  } else {
+    p = E;
+  }
+`,
+`  float ring = abs(floor(aT.w) - 1.0) < 0.5 ? 1.0 : 0.0, br = fract(aT.w);
+  float I = aE.w * smoothstep(0.0, 0.12, a) * (0.3 * uOld + 0.2 * exp(-a / 14.0) + 0.9 * exp(-a / 2.4));
+  float pk = floor(aT.w) < 0.5 ? uPartK.x : floor(aT.w) < 1.5 ? uPartK.y : uPartK.z;
+  I *= (0.45 + 1.1 * br) * (1.0 + 0.5 * ring) * (1.0 + uFlash) * (1.0 + 0.12 * q.z) * pk;
+  if (uRoom > 0.5) I *= 0.35 + 0.65 * smoothstep(uLineY, uLineY + 0.12, p.y);
+  if (uInk > 0.5 && uCen < 0.5) { float e = 1.0 - smoothstep(uFrom.x, uFrom.y, p.x / uAspect); e = 1.0 - uDark * (1.0 - e); I *= smoothstep(0.35, 0.9, 1.0 - pow(e, uGamma)); }
+  I *= 1.0`).replace('vCol = mix(hc, vec3(1.0), 0.55 * exp(-a / 0.7))', 'vCol = mix(mix(hc, vec3(1.0, 0.94, 0.86), 0.5 * ring), vec3(1.0), 0.55 * exp(-a / 0.7))')
+  .replace(/\n  p \+= /g, '\n  p += kTurb * ');
+if ((SHAPE_VERT.match(/p \+= kTurb \*/g) || []).length !== 3) throw new Error('float.js: the river turbulence changed');
+// the black hole, as points (the shape's unit about its disk's half width / 1.6): [x, y, part + brightness]
+function blackHolePoint(r, part = -1) {   // (part: only that part, 0 disk, 1 ring, 2 bent far side; -1 any)
+  const g = () => (r() + r() + r() - 1.5) / 0.5;   // (roughly normal)
+  const u = part === 1 ? 0.07 : part === 0 ? 0.14 + 0.46 * r() : part === 2 ? 0.6 + 0.4 * r() : r();
+  if (u < 0.14) { const a = r() * 2 * Math.PI, R = 0.43 + 0.012 * g(); return [R * Math.cos(a), R * Math.sin(a), 1 + 0.9]; }
+  if (u < 0.6) {   // the disk, seen nearly edge on, its far part hidden behind the shadow; the side coming toward us brighter
+    for (;;) {
+      const R = 0.55 * Math.pow(1.65 / 0.55, r()), a = r() * 2 * Math.PI, x = R * Math.cos(a), y = 0.13 * R * Math.sin(a) + 0.01 * g();
+      if (Math.sin(a) > 0 && Math.abs(x) < 0.45) continue;
+      return [x, y, 0 + Math.min(0.99, Math.max(0.05, (0.55 - 0.3 * x / 1.65) * (0.55 + 0.45 * 0.55 / R)))];
+    }
+  }
+  if (u < 0.9) { const R = 0.455 + 0.26 * Math.pow(r(), 2.4), a = r() * Math.PI; return [R * Math.cos(a), 0.97 * R * Math.sin(a), 2 + Math.min(0.99, 0.9 * Math.pow(0.455 / R, 2))]; }
+  const R = 0.455 + 0.12 * Math.pow(r(), 1.5), a = Math.PI + r() * Math.PI; return [R * Math.cos(a), 0.9 * R * Math.sin(a), 2 + 0.5];
+}
+
 const DUSTNOTES_VERT = riverVariant('',
 `  vec2 S = vec2(ku * uAspect, uLineY + 0.012);
   float hp = (0.08 + 0.16 * aE.w) * (0.6 + 0.8 * g3), k = 1.0 - exp(-a / 1.0);
@@ -736,12 +816,12 @@ void main() {
   gl_PointSize = vSpike > 0.5 ? px * 3.0 : px;
   gl_Position = vec4(vec2(x / uAspect, y) * 2.0 - 1.0, 0.0, 1.0);
 }`;
-// where the stars and the haze show: above the keys, with Side light in its dark side, and only where the picture is dark
+// where the stars and the haze show: above the keys, wherever the picture is dark (30 Nov: the user asked for the whole
+// background full of stars, not only Side light's dark side)
 const STAR_MASK = `
 uniform float uSide;
 float starMask(vec2 uv) {
   float m = uFade * smoothstep(uLineY + 0.01, uLineY + 0.07, uv.y);
-  if (uSide > 0.5) m *= smoothstep(0.15, 0.7, darkAt(lampU(uv)) / uDarkMax);
   if (m <= 0.0) return 0.0;
   vec3 c = texture2D(tScene, uv).rgb;
   return m * (1.0 - smoothstep(0.04, 0.2, max(max(c.r, c.g), c.b)));
@@ -772,6 +852,7 @@ void main() {
   gl_FragColor = vec4(mix(uN1, uN2, smoothstep(-0.5, 0.5, h)) * cloud * uNGain * m, 0.0);
 }`;
 
+const smoothstepJS = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 function mulberry32(a) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -919,8 +1000,9 @@ export function createFloat() {
     if (kind === 'riverrise') Object.assign(ru, { uGrow: U(R.grow), uClimbK: U(R.climb.k), uClimbP: U(R.climb.pow), uClimbD: U(R.climb.delay), uRMax: U(0.2), uTop: U(FLOAT.region.top) });
     if (kind === 'galaxy' || kind === 'galaxies') Object.assign(ru, { uArms: U(R.arms), uOmP: U(R.omega), uInT: U(R.inT), uFlat: U(R.tilt.flat), uTurn: U(R.tilt.turn), uCore: U(1.5) });
     if (kind === 'galaxies') Object.assign(ru, { uRoom: U(0), uCen: U(0), uRc: U(0.05), uM0: U(R.m0), uOld: U(1) });
-    const m = mat(ru, kind === 'river' ? RIVER_VERT : kind === 'riverrise' ? RISE_VERT : kind === 'galaxy' ? GALAXY_VERT : kind === 'dustnotes' ? DUSTNOTES_VERT : GROW_VERT, RIVER_FRAG, additive);
-    let g = null, pts = null, times = null, piece, act = null, grow = null;
+    if (kind === 'shape') Object.assign(ru, { uRoom: U(0), uCen: U(0), uOld: U(1), uPhi: U(0), uPhi2: U(0), uAx: U(R.ax[0]), uFlash: U(0), uSettle: U(R.settle), uPartK: U(new THREE.Vector3(1, 1, 1)) });
+    const m = mat(ru, kind === 'river' ? RIVER_VERT : kind === 'riverrise' ? RISE_VERT : kind === 'galaxy' ? GALAXY_VERT : kind === 'dustnotes' ? DUSTNOTES_VERT : kind === 'shape' ? SHAPE_VERT : GROW_VERT, RIVER_FRAG, additive);
+    let g = null, pts = null, times = null, piece, act = null, grow = null, phases = null, madeTall = null;
     const scene = new THREE.Scene();
     // the growing galaxy: how much of the piece's music has been played by t (each note's light, velocity evened out
     // in busy passages, coming in over 1.2 s), as a share of all of it; and the piece's length
@@ -937,12 +1019,12 @@ export function createFloat() {
       };
       return { at, tot, len, join: (i) => (cum[i] + 0.5 * w[i]) / tot };
     }
-    function make(pc, handOf) {
+    function make(pc, handOf, tall = false) {
       if (pts) { scene.remove(pts); g.dispose(); }
       const notes = (pc && pc.notes ? pc.notes : []).slice().sort((x, y) => x.onset - y.onset), list = [];
       const rnd = mulberry32(0x5eed1e), B = R.busy, rg = mulberry32(0x9e7e5);
       let lo = 0, hi = 0, gen = null, ni = -1;
-      const wOf = kind === 'galaxies' ? [] : null;   // (the growing galaxy: each note's light, to know how far it has grown)
+      const wOf = kind === 'galaxies' || kind === 'shape' ? [] : null;   // (the growing galaxy: each note's light, to know how far it has grown)
       for (const n of notes) {
         ni++;
         // how busy the music is round it (notes a second within B.win s): a busy passage lets each note go with less
@@ -962,14 +1044,41 @@ export function createFloat() {
         if (wOf) for (let i = gi; i < list.length; i++) list[i][9] = ni;   // (its note, for where it joins: below)
       }
       if (wOf) { grow = growOf(notes, wOf); for (const r of list) { r[8] = grow.join(r[9]); r[9] = 0; } }
+      // (the hidden shape: each grain's place in the picture and its random depth; the piece's span for the turn)
+      const T = kind === 'shape' ? new Float32Array(Math.max(1, list.length) * 4) : null;
+      if (T) {
+        const rs = mulberry32(0xb1ac0), D = R.depth, P = R.phases;
+        const first = notes.length ? notes[0].onset : 0, last = notes.length ? notes[notes.length - 1].onset : 1, len = last - first;
+        if (tall || len < P.minLen) phases = [{ t0: first, tR: Math.min(last + R.reveal.after, tall ? first + R.tall.at : 1e9), part: -1 }];
+        else {
+          // the cuts: the longest pause between notes near each share of the piece; each phase face-on in that pause
+          const ons = notes.map((n) => n.onset), cut = (f) => {
+            const c = first + f * len; let best = -1, bg = -1;
+            for (let i = 0; i + 1 < ons.length; i++) if (Math.abs(ons[i] - c) <= P.snap * len && ons[i + 1] - ons[i] > bg) { bg = ons[i + 1] - ons[i]; best = i; }
+            return best < 0 ? c : ons[best] + Math.min(R.reveal.after, 0.8 * bg);
+          };
+          const [c1, c2] = P.at.map(cut);
+          phases = [{ t0: first, tR: c1, part: 1 }, { t0: c1 + P.hold, tR: c2, part: 0 }, { t0: c2 + P.hold, tR: last + R.reveal.after, part: 2 }];
+        }
+        const cnt = [0, 0, 0];
+        list.forEach((r) => {
+          let k = phases.findIndex((ph) => r[0] <= ph.tR); if (k < 0) k = phases.length - 1;
+          const [x, y, w] = blackHolePoint(rs, phases[k].part), gz = (rs() + rs() + rs() + rs() - 2) / 0.577; r.push(x, y, D * 0.6 * gz, w); cnt[Math.floor(w)]++;   // (its depth soft-edged, about normal: no hard-edged slab or tube when turned)
+        });
+        // (in phases each part gets the grains of its own stretch of music: their light evened out to the design)
+        const tot = cnt[0] + cnt[1] + cnt[2] || 1;
+        ru.uPartK.value.set(...[0, 1, 2].map((i) => (phases.length > 1 && cnt[i] ? Math.max(0.4, Math.min(2.2, Math.pow(P.share[i] / (cnt[i] / tot), P.pow))) : 1)));
+      }
+      madeTall = tall;
       list.sort((x, y) => x[0] - y[0]);
       const N = list.length, E = new Float32Array(Math.max(1, N) * 4), Sd = new Float32Array(Math.max(1, N) * 4), Gd = new Float32Array(Math.max(1, N) * 2);
       times = new Float32Array(N);
-      list.forEach((r, i) => { E.set(r.slice(0, 4), i * 4); Sd.set(r.slice(4, 8), i * 4); Gd.set(r.slice(8, 10), i * 2); times[i] = r[0]; });
+      list.forEach((r, i) => { E.set(r.slice(0, 4), i * 4); Sd.set(r.slice(4, 8), i * 4); Gd.set(r.slice(8, 10), i * 2); if (T) T.set(r.slice(10, 14), i * 4); times[i] = r[0]; });
       g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, N) * 3), 3));
       g.setAttribute('aE', new THREE.BufferAttribute(E, 4)); g.setAttribute('aS', new THREE.BufferAttribute(Sd, 4));
       if (kind === 'riverrise' || kind === 'galaxies') g.setAttribute('aG', new THREE.BufferAttribute(Gd, 2));
+      if (T) g.setAttribute('aT', new THREE.BufferAttribute(T, 4));
       // (the dust galaxy: how much has been played recently, 10 times a second: each note's velocity, coming in over a
       // second or two and fading over R.act s, scaled by its 90th percentile)
       if (kind === 'galaxy') {
@@ -985,7 +1094,7 @@ export function createFloat() {
     const galK = (o) => { const G = FLOAT.galSize, v = Number.isFinite(o.galSize) ? Math.max(0, Math.min(1, o.galSize)) : G.def; return G.k[0] + (G.k[1] - G.k[0]) * v; };
     return {
       update(o, tb) {
-        if (piece !== o.piece || !g) { piece = o.piece; make(o.piece, o.handOf); }
+        if (piece !== o.piece || !g || (kind === 'shape' && madeTall !== !!o.tall)) { piece = o.piece; make(o.piece, o.handOf, !!o.tall); }
         const { t, aspect, tall } = o, u = ru, am = kind === 'dustnotes' ? 1 : Math.max(0, Math.min(1, o.amount)), A = R.amount;   // (the dust notes: not the In the dark amount)
         { const on = kind !== 'dustnotes' && !!o.plume; if (!!m.defines.PLUME !== on) { if (on) m.defines.PLUME = 1; else delete m.defines.PLUME; m.needsUpdate = true; } }   // (Notes "Dust": PLUME)
         u.uT.value = t; u.uKick.value = tb.kick(t); u.uPulse.value = Math.min(1.2, tb.pulse(t)); u.uAmt.value = am;
@@ -1006,6 +1115,26 @@ export function createFloat() {
           u.uPool.value.set(pu + 0.02 * Math.sin(t / 37) * aspect, o.lineY);
         } else if (kind === 'dustnotes') {
           // (nothing to place: the dust rises from its keys)
+        } else if (kind === 'shape') {
+          // the hidden shape: in the middle of the dark side (Side light) or above the keys (Room light), as large as fits;
+          // turned (1 - u^pow) of the way at share u of the piece, face-on reveal.after s after the last note, a flash then
+          const gx = (o.room || o.center ? R.mid.room : tall ? R.mid.u.tall : R.mid.u.wide) * aspect, gy = o.lineY + R.mid.h * (1.0 - o.lineY), gk = galK(o);
+          const Rf = Math.max(0.03, Math.min((R.r[0] + (R.r[1] - R.r[0]) * am) * gk, Math.min(gx, aspect - gx) * 0.97 / 1.65, (gy - o.lineY - 0.03) / 0.95, (1.0 - gy) / 0.95));
+          u.uPx.value *= Math.pow(gk, FLOAT.galSize.px);
+          u.uPoolR.value = Rf; u.uPool.value.set(gx, gy);
+          // the phase t is in (or the hold after its reveal): turned (1 - u^pow) of the way, a later phase first turning
+          // away over phases.away s; face-on from each reveal until the next phase begins
+          let ph = 0; while (ph + 1 < phases.length && t >= phases[ph + 1].t0) ph++;
+          const P = phases[ph], uu = Math.max(0, Math.min(1, (t - P.t0) / Math.max(1, P.tR - P.t0)));
+          const k = (1 - Math.pow(uu, R.pow)) * (ph > 0 ? smoothstepJS(0, 1, (t - P.t0) / R.phases.away) : 1);
+          u.uPhi.value = R.turn[0] * Math.PI / 180 * k; u.uPhi2.value = R.turn[0] * R.turn[1] * Math.PI / 180 * k * Math.sin(1.3 + 0.9 * uu * Math.PI);
+          u.uAx.value = R.ax[0] + 1.1 * ph + R.ax[1] * Math.sin(t / 23);
+          u.uFlash.value = phases.reduce((f, q, i) => f + (i === phases.length - 1 ? R.reveal.flash : R.reveal.flash * R.reveal.mid) * smoothstepJS(q.tR - 0.6, q.tR, t) * Math.exp(-Math.max(0, t - q.tR) / R.reveal.decay), 0);
+          // (the settled dust's light evened out for how much has been played so far: as bright at an early reveal as at
+          // the end, never blown out as the dust piles up)
+          u.uOld.value = Math.max(R.old.min, Math.min(1, Math.pow(R.old.dens * Rf * Rf / (grow.tot * Math.max(0.03, grow.at(t))), R.old.pow)));
+          u.uRoom.value = o.room ? 1 : 0; u.uCen.value = o.center ? 1 : 0;
+          if (o.room) u.uRGain.value *= R.room;
         } else if (kind === 'galaxies') {
           // the growing galaxy: in the middle of the dark side (Side light) or above the keys (Room light), its full size
           // kept within the picture (a little smaller for a short piece), its radius now following the music played so
@@ -1033,7 +1162,7 @@ export function createFloat() {
         }
         for (let i = 0; i < 32; i++) u.uKeyU.value[i].set(...[0, 1, 2, 3].map((j) => { const p = i * 4 + j; return p >= 21 && p <= 108 ? o.keyAt(p) : -1; }));
         if (o.handColors) for (let h = 0; h < 2; h++) if (o.handColors[h]) u.uHandC.value[h].copy(o.handColors[h]);
-        const a = kind === 'galaxies' ? 0 : lower(t - R.life - 0.01), b = am > 0 ? lower(t + 1e-4) : a;
+        const a = kind === 'galaxies' || kind === 'shape' ? 0 : lower(t - R.life - 0.01), b = am > 0 ? lower(t + 1e-4) : a;
         g.setDrawRange(a, Math.max(0, b - a));
         return b - a;
       },
@@ -1191,12 +1320,12 @@ export function createFloat() {
       // what is drawn: one look, or the mist with the bubbles rising through it
       // (and Notes "Dust", o.dust: fed into a look made of dust, rising as plumes first, o.plume; otherwise as dust notes
       // of their own, rising and fading)
-      const dusty = ['river', 'riverrise', 'galaxy', 'galaxies'].includes(kind), plume = !!o.dust && dusty;
+      const dusty = ['river', 'riverrise', 'galaxy', 'galaxies', 'shape'].includes(kind), plume = !!o.dust && dusty;
       const parts = !kind ? [] : kind === 'mistbubbles' ? ['mist', 'bubbles'] : [kind];
       if (o.dust && !dusty) parts.push('dustnotes');
       // (Stars behind: first, so the look is drawn over them)
       if (kind && (o.stars === 'all' || ((o.stars ?? 'galaxies') === 'galaxies' && FLOAT.stars.show.includes(kind)))) parts.unshift('stars');
-      for (const p of parts) if (!built[p]) built[p] = p === 'stars' ? buildStars() : p === 'mist' ? buildMist() : p === 'river' || p === 'riverrise' || p === 'galaxy' || p === 'galaxies' || p === 'dustnotes' ? buildRiver(p) : p === 'bubbles' ? buildBubbles() : buildFlakes();
+      for (const p of parts) if (!built[p]) built[p] = p === 'stars' ? buildStars() : p === 'mist' ? buildMist() : p === 'river' || p === 'riverrise' || p === 'galaxy' || p === 'galaxies' || p === 'shape' || p === 'dustnotes' ? buildRiver(p) : p === 'bubbles' ? buildBubbles() : buildFlakes();
       if (tablePiece !== o.piece) { table = musicTable(o.piece); tablePiece = o.piece; }
       const tall = o.W < o.H, aspect = o.W / o.H, fluid = kind !== 'flakes';
       cam.aspect = aspect; cam.updateProjectionMatrix();
