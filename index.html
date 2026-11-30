@@ -114,9 +114,18 @@
           <button type="button" role="radio" data-v="flakes" aria-checked="false">Gold flakes</button>
         </div>
         <label class="slider" id="floatamountbox" hidden><span>Amount</span><input type="range" id="floatamount" min="0" max="1" step="0.05" value="0.5"></label>
+        <div id="starsbox" hidden><p class="fine"><b>Stars behind</b></p>
+        <div class="seg wrap" id="stars" role="radiogroup" aria-label="Stars behind">
+          <button type="button" role="radio" data-v="galaxies" aria-checked="true">With the galaxies</button>
+          <button type="button" role="radio" data-v="all" aria-checked="false">With every look</button>
+          <button type="button" role="radio" data-v="off" aria-checked="false">Off</button>
+        </div>
+        <p class="fine">A deep field of stars drifting slowly past behind the look, the nearer ones faster, a few bright ones glinting, twinkling gently with the music, over a faint haze of coloured nebula. They show only where the picture is dark, never over the keys, the hands or the notes. With the galaxies: behind Dust galaxy and Growing galaxy only.</p></div>
         <label class="slider" id="galaxysizebox" hidden><span>Size of the galaxy <small>(left: small)</small></span><input type="range" id="galaxysize" min="0" max="1" step="0.05" value="0.5"></label>
         <p class="fine">Rising mist: a fine, pale haze hanging low over the keys and drifting slowly; it glows near the lamp, and each struck key lights the haze just above it in its hand's colour; louder notes and chords send up small swells. Rising bubbles: tiny bubbles of water, mostly minute, a few bigger, rising from round and behind the keys through the dark as in deep water, the bigger ones faster and wobblier; each catches the lamp in a thin bright rim and a glint, and the flashes of the keys in their hands' colours; each struck key lets a small stream of them go, more for louder notes and chords. Mist with bubbles: the two together, the bubbles rising through the mist. Music river: the light of every note you play leaves its key as a stream of fine glowing dust, flowing low along the keys away from the lamp into a slowly turning eddy low in the dark, where both hands' colours mix; the eddy swirls up and spreads, and the dust fades as it rises after a few seconds: a melody leaves a thread, a chord a puff. Rising river: the same dust, but each burst of notes feeds an eddy of its own, which then rises slowly through the dark while it widens, a dust devil opening as it climbs; a new one forms low as the old one fades near the top. Dust galaxy: the dust flows to the middle of the dark and settles into a slowly turning spiral galaxy, with a soft bright core, two arms of glowing dust in both hands' colours, each note a clump of brighter stars spiralling in, and a halo of fine grains; it grows and brightens with how much you have played lately, and the beats brighten its core. Growing galaxy: one galaxy for the whole piece. Every note you play sends its dust to it, and the dust stays: it begins as a small glowing knot at the first notes and grows, ring by ring, to its full size at the last note, two arms of dust in both hands' colours spiralling round a warm core. The newest dust glows brightest; the older settles into a steady glow. It also shows in Room light in "Keys + hands". Gold flakes: a slow swirl of tiny gold leaf, each flake flashing as it turns to the lamp. All of them move with the music; Amount sets how much of it there is, and Size of the galaxy (with Dust galaxy and Growing galaxy) how large the galaxy is, up to as large as the picture allows.</p>
       </div>
+      <label class="slider hands-only"><span>Light on the black keys <small>(left: none)</small></span><input type="range" id="blackedge" min="0" max="1" step="0.05" value="0.5"></label>
+      <p class="fine hands-only">Thin lines of light along the top edges of the black keys, brightest at their front ends, so they still read in a dark picture. A played black key's lines light up in its hand's colour.</p>
       <label class="check hands-only" id="keylinebox"><input type="checkbox" id="keyline" checked><span>Line above the keys<small>The thin glowing line along the back of the keys, where the notes come down to them. Side light never has it.</small></span></label>
       <h2 class="hands-only">Notes</h2>
       <div class="seg hands-only" id="notelook" role="radiogroup" aria-label="Notes">
@@ -355,6 +364,6 @@
   </aside>
 </main>
 <footer class="credits">Grand piano recordings: Salamander Grand Piano by Alexander Holm (CC BY 3.0). Electric pianos and harpsichord: FluidR3 GM by Frank Wen. Music symbols converted from Bravura by Steinberg Media Technologies, and lettering converted from Libre Baskerville by Pablo Impallari and Rodrigo Fuenzalida, both under the <a href="assets/glyphs/OFL.txt">SIL Open Font License 1.1</a> (<a href="assets/glyphs/CREDITS.txt">details</a>).</footer>
-<script type="module" src="assets/js/studio.js?v=216"></script>
+<script type="module" src="assets/js/studio.js?v=218"></script>
 </body>
 </html>

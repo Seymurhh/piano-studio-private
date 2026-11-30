@@ -32,6 +32,12 @@
 //           round a nearly clear middle, catching the keys' bursts in their hands' colours; each struck key lets a
 //           small stream of them go above it (more for louder notes and chords).
 //   mistbubbles "Mist with bubbles": the two together, the bubbles rising through the mist.
+//   stars   "Stars behind" (30 Nov 2026, the user: "background floating universe with stars as background of galaxies ...
+//           and maybe chosen for others"): a deep field of stars drifting slowly past (three depths, the nearer faster),
+//           mostly faint specks, a few bright ones with a soft glow and fine glints, twinkling gently and swelling a
+//           little on the beats, over a very faint haze of coloured nebula. Only where the picture is dark (never over
+//           the keys, the hands, the falling notes or lit paper), above the keys, and with Side light only in the dark
+//           side. Shown behind the galaxies (o.stars 'galaxies', the default), behind every look ('all'), or not ('off').
 //   flakes  "Gold flakes": a slow swirl of many tiny flakes of gold leaf and mica, tumbling; each flashes briefly as it
 //           turns toward the lamp, denser and faster with the music's loudness.
 //
@@ -81,7 +87,7 @@ export const FLOAT = {
   // between the keys and the top), its radius (picture heights, [at amount 0, at 1], times 0.7 .. 1.16 with the recent
   // music: act, how long that remembers, s), arms, how fast its pattern turns (rad/s), how long dust takes to spiral
   // in (s), its tilt (how flat it is seen, and turned by)
-  galaxy: { life: 24, grains: [24, 60], mid: { u: { wide: 0.8, tall: 0.74 }, h: 0.45 }, r: [0.16, 0.24], act: 9, arms: 2, omega: 0.05, inT: 11,
+  galaxy: { life: 24, grains: [24, 60], mid: { u: { wide: 0.8, tall: 0.74 }, h: 0.45 }, r: [0.16, 0.24], act: 9, arms: 2, omega: 0.07, inT: 11,
     tilt: { flat: 0.5, turn: -0.22 }, speed: 0.3,
     gain: { keys: 3.2, comb: 2.3 }, amount: { k: 3.4, pow: 0.45 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
   // the galaxies' size (the "Size of the galaxy" slider, o.galSize 0..1): times k[0] + (k[1] - k[0]) * slider, never
@@ -92,10 +98,15 @@ export const FLOAT = {
   // amount 0, at 1]), times lenK[0] .. 1 for a piece shorter than lenK[1] s; m0: its area at the first note (share of
   // the full); old: the settled dust's light (dens: the dust per area it is set for, pow: how far it is evened out,
   // min); inT: how long dust takes to settle into the arms (s)
-  galaxies: { life: 1e5, grains: [36, 80], speed: 0.3, omega: 0.05, inT: 6, arms: 2, tilt: { flat: 0.5, turn: -0.22 },
+  galaxies: { life: 1e5, grains: [36, 80], speed: 0.3, omega: 0.07, inT: 6, arms: 2, tilt: { flat: 0.5, turn: -0.22 },
     mid: { u: { wide: 0.78, tall: 0.6 }, room: 0.5, h: 0.5 }, r: [0.24, 0.36], lenK: [0.72, 150], m0: 0.04,
     old: { dens: 900, pow: 0.75, min: 0.1 },
     gain: { keys: 3.9, comb: 2.7 }, room: 0.85, amount: { k: 2.76, pow: 0.15 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3, max: 1.8 } },
+  // Stars behind (o.stars): dens, stars per square picture height (the space above the keys); max, the most made; drift,
+  // how fast the far stars drift (picture heights a second, x and y; the nearest 2 times as fast); gain per picture; neb,
+  // the nebula haze's light per picture (0: none) and scale (its clouds' size, picture heights); show: the looks that
+  // have them with 'galaxies'
+  stars: { dens: 1300, max: 7000, drift: [-0.0045, 0.0016], gain: { keys: 1.0, comb: 0.8 }, neb: { keys: 0.06, comb: 0.045, scale: 0.55 }, show: ['galaxy', 'galaxies'] },
   // Notes "Dust" on their own: how long a grain lives at most (s), grains per note, light
   dustnotes: { life: 3.2, grains: [24, 56], speed: 0.3, gain: { keys: 4.5, comb: 3.4 }, amount: { k: 1, pow: 1 }, busy: { win: 3, ref: 3, pow: 0.6, min: 0.3 } },
   bubbles: { slots: 2400, gain: { keys: 1.6, comb: 1.1 }, perNote: [3, 16], busy: { win: 3, ref: 3, pow: 0.7, min: 0.25 }, lampFloor: 0.1 },
@@ -443,14 +454,14 @@ vec2 gal(float r, float th) { vec2 q = vec2(cos(th), uFlat * sin(th)) * r; float
   float rc = Rg * 0.05;
   float r, th;
   if (halo) {
-    // the halo: fine grains all round, turning slowly, the inner ones faster
+    // the halo: fine grains all round, turning slowly with the arms, the inner ones a little faster (30 Nov: they whirled at
+    // 0.35-0.9 rad/s round a nearly still spiral; now the whole galaxy turns together), after a short swirl as they settle
     r = Rg * (0.1 + 1.15 * sqrt(fract(aS.y * 5.3 + aS.x * 2.1)));
-    float w0 = 0.35 / (0.4 + r / Rg);
-    th = 6.2832 * fract(aS.x * 9.1 + aS.w) + w0 * b + uOmP * tA;
+    th = 6.2832 * fract(aS.x * 9.1 + aS.w) + uOmP * (tA + b) * (1.0 + 0.5 * exp(-r / (0.3 * Rg))) + 0.5 * (1.0 - exp(-b / 3.0));
   } else if (bulge) {
     // the core: a dense, bright bulge
     r = Rg * (0.02 + 0.2 * pow(fract(aS.y * 3.7 + aS.x * 1.3), 1.5));
-    th = 6.2832 * fract(aS.x * 5.3 + aS.w * 2.0) + 0.9 * b + uOmP * tA;
+    th = 6.2832 * fract(aS.x * 5.3 + aS.w * 2.0) + uOmP * (tA + b) * 1.6 + 0.8 * (1.0 - exp(-b / 2.0));
   } else {
     // on an arm: a logarithmic spiral turning slowly as a whole, the dust spiralling in along it (so faster within)
     r = rc + (rIn - rc) * exp(-b / uInT);
@@ -505,10 +516,10 @@ vec2 gal(float r, float th) { vec2 q = vec2(cos(th), uFlat * sin(th)) * r; float
   float r, th;
   if (halo) {
     r = Rj * (0.15 + 1.1 * sqrt(fract(aS.y * 5.3 + aS.x * 2.1)));
-    th = 6.2832 * fract(aS.x * 9.1 + aS.w) + 0.3 / (0.4 + r / Rj) * b + uOmP * tA;
+    th = 6.2832 * fract(aS.x * 9.1 + aS.w) + uOmP * (tA + b) * (1.0 + 0.5 * exp(-r / (0.3 * Rj))) + 0.5 * (1.0 - exp(-b / 3.0));
   } else if (bulge) {
     r = Rj * (0.02 + 0.2 * pow(fract(aS.y * 3.7 + aS.x * 1.3), 1.5));
-    th = 6.2832 * fract(aS.x * 5.3 + aS.w * 2.0) + 0.6 * b + uOmP * tA;
+    th = 6.2832 * fract(aS.x * 5.3 + aS.w * 2.0) + uOmP * (tA + b) * 1.6 + 0.8 * (1.0 - exp(-b / 2.0));
   } else {
     // on an arm (the same spiral for the whole piece: it only reaches further out): spiralling in, then keeping its
     // place in the arm as the galaxy turns
@@ -700,6 +711,67 @@ void main() {
 }`;
 
 // a repeatable sequence of random numbers (the same every time)
+// ---- the stars behind: aA: place (x, y, 0..1 of the field), depth (0 far .. 1 near), brightness seed; aB: colour seed,
+// twinkle rate, phase, spare. The field wraps round a little beyond the picture, so a star drifting off one edge comes
+// back unseen at the other.
+const STAR_VERT = `${COMMON}
+attribute vec4 aA, aB;
+uniform float uT, uPx, uSGain, uPulse; uniform vec2 uDrift;
+varying vec3 vCol; varying float vSpike;
+void main() {
+  float dep = aA.z, sp = 1.0 + dep * dep;
+  float W = uAspect + 0.2, Hh = 1.0 - uLineY + 0.2;
+  float x = fract(aA.x + uDrift.x * sp * uT / W) * W - 0.1;
+  float y = uLineY - 0.1 + fract(aA.y + uDrift.y * sp * uT / Hh) * Hh;
+  float b = pow(aA.w, 40.0);                       // (mostly faint, a few bright)
+  float px = (1.0 + 1.3 * dep + 6.0 * b) * uPx;
+  float I = (0.12 + 0.4 * dep + 3.0 * b) * uSGain;
+  I *= 1.0 + (0.4 - 0.25 * b) * sin(uT * (0.7 + 2.3 * aB.y) + aB.z * 6.2832) * smoothstep(0.3, 0.9, fract(aB.y * 7.7));   // (some twinkle)
+  I *= 1.0 + 0.15 * uPulse;
+  float k = aB.x;
+  vec3 c = k < 0.55 ? vec3(0.8, 0.88, 1.0) : k < 0.82 ? vec3(1.0) : k < 0.96 ? vec3(1.0, 0.9, 0.74) : vec3(1.0, 0.74, 0.52);
+  vCol = c * I;
+  vSpike = b > 0.5 ? 1.0 : 0.0;
+  if (px < 1.6) { vCol *= px * px / 2.56; px = 1.6; }
+  gl_PointSize = vSpike > 0.5 ? px * 3.0 : px;
+  gl_Position = vec4(vec2(x / uAspect, y) * 2.0 - 1.0, 0.0, 1.0);
+}`;
+// where the stars and the haze show: above the keys, with Side light in its dark side, and only where the picture is dark
+const STAR_MASK = `
+uniform float uSide;
+float starMask(vec2 uv) {
+  float m = uFade * smoothstep(uLineY + 0.01, uLineY + 0.07, uv.y);
+  if (uSide > 0.5) m *= smoothstep(0.15, 0.7, darkAt(lampU(uv)) / uDarkMax);
+  if (m <= 0.0) return 0.0;
+  vec3 c = texture2D(tScene, uv).rgb;
+  return m * (1.0 - smoothstep(0.04, 0.2, max(max(c.r, c.g), c.b)));
+}`;
+const STAR_FRAG = `${COMMON}${STAR_MASK}
+varying vec3 vCol; varying float vSpike;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0; float d2 = dot(q, q);
+  if (d2 > 1.0) discard;
+  float g;
+  if (vSpike > 0.5) {
+    // a bright star: its core, a soft glow, and two fine glints across it
+    vec2 Q = q * 3.0; float a = abs(q.x), b = abs(q.y);
+    g = exp(-dot(Q, Q) * 3.0) + 0.06 * exp(-d2 * 6.0) + 0.35 * (exp(-b * 90.0) * pow(1.0 - a, 3.0) + exp(-a * 90.0) * pow(1.0 - b, 3.0));
+  } else g = exp(-d2 * 3.0) * (1.0 - d2);
+  gl_FragColor = vec4(vCol * g * starMask(gl_FragCoord.xy / uRes), 0.0);
+}`;
+const NEBULA_FRAG = `${COMMON}${NOISE}${STAR_MASK}
+uniform float uT, uNGain, uNScale; uniform vec3 uN1, uN2;
+varying vec2 vUv;
+float nfbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * snoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+void main() {
+  float m = starMask(vUv);
+  if (m <= 0.0) { gl_FragColor = vec4(0.0); return; }
+  vec2 p = vec2(vUv.x * uAspect, vUv.y) / uNScale + vec2(-0.006, 0.002) * uT;
+  float f = nfbm(p), h = nfbm(p * 0.6 + vec2(5.3, 1.1));
+  float cloud = smoothstep(-0.1, 0.7, f) * (0.5 + 0.5 * smoothstep(-0.4, 0.5, h));
+  gl_FragColor = vec4(mix(uN1, uN2, smoothstep(-0.5, 0.5, h)) * cloud * uNGain * m, 0.0);
+}`;
+
 function mulberry32(a) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -1071,11 +1143,45 @@ export function createFloat() {
     };
   }
 
+  // ---- the stars behind: made once (the most there may be), as many drawn as the space above the keys holds; the nebula
+  // haze a quad over the picture
+  function buildStars() {
+    const R = FLOAT.stars, n = R.max, A = new Float32Array(n * 4), B = new Float32Array(n * 4), r = mulberry32(0x57a25);
+    for (let i = 0; i < n * 4; i++) { A[i] = r(); B[i] = r(); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('aA', new THREE.BufferAttribute(A, 4)); g.setAttribute('aB', new THREE.BufferAttribute(B, 4));
+    const su = { uT: U(0), uPx: U(1), uSGain: U(1), uPulse: U(0), uDrift: U(new THREE.Vector2(...R.drift)), uSide: U(0) };
+    const m = mat(su, STAR_VERT, STAR_FRAG, additive);
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false;
+    const nu = { uT: su.uT, uSide: su.uSide, uNGain: U(0), uNScale: U(R.neb.scale), uN1: U(new THREE.Color(0.22, 0.26, 0.62)), uN2: U(new THREE.Color(0.18, 0.5, 0.56)) };
+    const nm = mat(nu, quadVert, NEBULA_FRAG, additive);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), nm); quad.frustumCulled = false;
+    const scene = new THREE.Scene(); scene.add(quad); scene.add(pts);
+    const viol = new THREE.Color(0.3, 0.22, 0.6), sea = new THREE.Color(0.12, 0.42, 0.55);
+    return {
+      update(o, tb) {
+        const t = o.t;
+        su.uT.value = t; su.uPx.value = o.H / 1080; su.uPulse.value = Math.min(1.2, tb.pulse(t));
+        su.uSGain.value = R.gain[o.view] * (o.fadeAll ?? 1);
+        su.uSide.value = o.room ? 0 : 1;
+        nu.uNGain.value = R.neb[o.view] * (o.fadeAll ?? 1);
+        // the haze tinted a little by the hands' colours
+        if (o.handColors) { nu.uN1.value.copy(viol).lerp(o.handColors[0] || viol, 0.3); nu.uN2.value.copy(sea).lerp(o.handColors[1] || sea, 0.3); }
+        const k = Math.min(n, Math.round(R.dens * (o.aspect + 0.2) * (1 - o.lineY + 0.2)));
+        g.setDrawRange(0, k);
+        return k;
+      },
+      draw(renderer, target) { renderer.setRenderTarget(target); renderer.render(scene, ortho); },
+      dispose() { g.dispose(); m.dispose(); nm.dispose(); quad.geometry.dispose(); },
+    };
+  }
+
   let table = null, tablePiece;
   return {
     // o: { kind, t, amount (0..1), piece, W, H (the drawing's size in pixels), lineY (the keyboard's line of light,
     // share of the height from the bottom), right (the lamp on the right), view ('keys' or 'comb'), scene (the picture's
-    // texture before the fade), fade: { from, gamma, hot, keep, dark }, flashes: [{ x, y (shares of the picture), heat,
+    // texture before the fade), stars ('galaxies', 'all' or 'off': Stars behind), fade: { from, gamma, hot, keep, dark }, flashes: [{ x, y (shares of the picture), heat,
     // color }], fadeAll (the whole picture's fade in and out, 0..1), keyU (each key's place across the picture, share of
     // the width, by pitch), handOf (a note's hand: 0 right, 1 left), handColors ([right, left]) }. Returns how many
     // things it drew.
@@ -1088,7 +1194,9 @@ export function createFloat() {
       const dusty = ['river', 'riverrise', 'galaxy', 'galaxies'].includes(kind), plume = !!o.dust && dusty;
       const parts = !kind ? [] : kind === 'mistbubbles' ? ['mist', 'bubbles'] : [kind];
       if (o.dust && !dusty) parts.push('dustnotes');
-      for (const p of parts) if (!built[p]) built[p] = p === 'mist' ? buildMist() : p === 'river' || p === 'riverrise' || p === 'galaxy' || p === 'galaxies' || p === 'dustnotes' ? buildRiver(p) : p === 'bubbles' ? buildBubbles() : buildFlakes();
+      // (Stars behind: first, so the look is drawn over them)
+      if (kind && (o.stars === 'all' || ((o.stars ?? 'galaxies') === 'galaxies' && FLOAT.stars.show.includes(kind)))) parts.unshift('stars');
+      for (const p of parts) if (!built[p]) built[p] = p === 'stars' ? buildStars() : p === 'mist' ? buildMist() : p === 'river' || p === 'riverrise' || p === 'galaxy' || p === 'galaxies' || p === 'dustnotes' ? buildRiver(p) : p === 'bubbles' ? buildBubbles() : buildFlakes();
       if (tablePiece !== o.piece) { table = musicTable(o.piece); tablePiece = o.piece; }
       const tall = o.W < o.H, aspect = o.W / o.H, fluid = kind !== 'flakes';
       cam.aspect = aspect; cam.updateProjectionMatrix();

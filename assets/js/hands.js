@@ -292,6 +292,7 @@ const CFG = {
   beta0: [35 * DEG, 75 * DEG, 75 * DEG, 75 * DEG, 75 * DEG],     // ... and the first guess of the pad-aware IK (S2.4)
   ikPasses: 3,                              // IK passes per finger (the last through solveFinger): the thumb's first-pass pose, from
                                             // the table, is far from its final one, and a second pass from the posed pad lands it
+  upright: 1,                               // fingers 2-5 bend in an upright plane (fingerUp)
   liftMax: 0.3,                             // a fingertip that cannot reach its contact aims higher by about how far it falls short,
                                             // at most this much (stretched straight at the key's height, it would lie across the next keys)
 };
@@ -977,6 +978,11 @@ function handFrame(O, yaw, pitch, roll, side, light = false) {
 // a 3-segment finger from knuckle m toward tip target p; the middle joint bends by th, the last by 1.5 th. The finger
 // lies in the plane of the knuckle-to-target line and `up`, and bends toward -up.
 const WORLD_UP = V(0, 1, 0);
+// (straight fingers, 30 Nov: the user saw the index finger bowed sideways from above) fingers 2-5 bend in a plane through
+// their knuckle-to-target line and the world's up, not the hand's: with the hand rolled a few degrees (its up tilted),
+// a curling finger's lower bones swung toward the thumb, so from above each finger curved (the index finger's three
+// bones at -10, -15 and -19 deg, Gymnopedie 6 s). CFG.upright: the share of the world's up (1: straight from above).
+const fingerUp = (u) => (CFG.upright ? u.clone().lerp(WORLD_UP, CFG.upright).normalize() : u);
 // (dip: the last joint's bend as a share of the middle joint's, 0.5 as a rule; the lyrical posture's flat fingers less:
 // POSTURE dip)
 function solveChain(m, p, L, maxBend = 1.9, up = WORLD_UP, dip = 0.5) {
@@ -1125,7 +1131,7 @@ function strikePoint(f, pitch, F, hold = null, pad = true, noSlot = false, Q = L
       const pen = (z) => {
         const x = z < CFG.slotZ ? slotX(z) : xs, tip = V(x, ty, z);
         let w = 0;
-        for (const i of idx) { const G = hold[i].G; w = Math.max(w, skinInBlack(f, pitch, solveChain(knuckle(G, f, tip), tip, SEG[f], 1.9, G.ax.y, Q.dip))); if (w > CFG.slotSkin) break; }
+        for (const i of idx) { const G = hold[i].G; w = Math.max(w, skinInBlack(f, pitch, solveChain(knuckle(G, f, tip), tip, SEG[f], 1.9, fingerUp(G.ax.y), Q.dip))); if (w > CFG.slotSkin) break; }
         return w;
       };
       if (pen(zs) > CFG.slotSkin) {
@@ -1149,7 +1155,7 @@ function strikePoint(f, pitch, F, hold = null, pad = true, noSlot = false, Q = L
   // (fingers 2-5: the pad's place from the tip joint's, the finger posed with its tip joint there and its knuckle where it
   // is half-way through the hold; without the model, by the pad table at the last bone's angle then)
   const { k: mb, G } = hold ? hold[Math.round(0.5 * (hold.length - 1))] : { k: m, G: F };
-  const tip = V(xs, ty, zs), J = solveChain(mb, tip, SEG[f], 1.9, G.ax.y, Q.dip), pz = blk ? [CFG.zoneBlack[f][0], CFG.padBlack] : WIDE(pitch) ? [CFG.padSlot, CFG.padZone[1]] : Q.legacy ? CFG.padZone : [Math.min(CFG.padZone[0], Q.dga - 0.15), CFG.padZone[1]];
+  const tip = V(xs, ty, zs), J = solveChain(mb, tip, SEG[f], 1.9, fingerUp(G.ax.y), Q.dip), pz = blk ? [CFG.zoneBlack[f][0], CFG.padBlack] : WIDE(pitch) ? [CFG.padSlot, CFG.padZone[1]] : Q.legacy ? CFG.padZone : [Math.min(CFG.padZone[0], Q.dga - 0.15), CFG.padZone[1]];
   const o = padLowest(f, J.map((q) => G.local(q)), G.local(V(G.O.x, G.O.y + 1, G.O.z)));
   if (o) return { xs, zs: clamp(zs + G.rot(o).z, pz[0], pz[1]), zt: zs, slotRefused: noSlot === 'refused' };
   const fz = (zs - mb.z) / (Math.hypot(xs - mb.x, zs - mb.z) || 1);
@@ -2421,7 +2427,7 @@ export function createHands(piece, handOf, opts = {}) {
         const F = frameAt(h, t, true).F, l = F.local(c), ahead = baseL(F, f)[2] - l[2];
         if (!slot) return [ahead, 0];
         const m = knuckle(F, f, c), dh = Math.hypot(c.x - m.x, c.z - m.z) || 1, fwd = V((c.x - m.x) / dh, 0, (c.z - m.z) / dh);
-        return [ahead, skinInBlack(f, p.pitch, solveChain(m, tipTarget(f, c, fwd, beta), SEG[f], 1.9, F.ax.y, dip))];
+        return [ahead, skinInBlack(f, p.pitch, solveChain(m, tipTarget(f, c, fwd, beta), SEG[f], 1.9, fingerUp(F.ax.y), dip))];
       };
       const s0 = st(t0)[1];
       for (let t = t0; t < Math.min(t1, t0 + CFG.foldScan); t += CFG.foldStep) {
@@ -2837,7 +2843,7 @@ export function createHands(piece, handOf, opts = {}) {
       // (beta0), then the final one from the pad's lowest skin as the mesh is posed by the first pass (the table, by the
       // first pass's angle, without the model). Only the final pass goes through solveFinger, and its joints are kept as
       // they are (the measuring tool knows each finger's target by them).
-      const upF = f === 0 ? upThumb : up, maxB = f === 0 ? 1.2 : 1.9;
+      const upF = f === 0 ? upThumb : fingerUp(up), maxB = f === 0 ? 1.2 : 1.9;
       const dh = Math.hypot(cp.x - m.x, cp.z - m.z) || 1, fwd = V((cp.x - m.x) / dh, 0, (cp.z - m.z) / dh);
       // (bow: a free finger's last joint bends at least bow.dip as much as its middle one, eased by kFree: a rounder arch
       // toward the palm; on its key the posture's own, the lyrical posture's flat fingers 0.3)

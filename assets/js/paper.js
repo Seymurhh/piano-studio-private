@@ -3794,8 +3794,9 @@ export function buildPaper(T, tools, piece, opts = {}) {
         tr.u.uColor.value.copy(v).multiplyScalar(TRAIL.lum / lum); tr.u.uFade.value = linB; tr.u.uMinPx.value = TRAIL.minPx * (o.pr || 1); tr.pu.uColor.value.copy(v).multiplyScalar(linB);
       }
     }
-    // and each hand's newest lit notes, fading out as its ball lands on later ones (see GLINT)
-    if (!live) for (let hand = 0; hand < 2; hand++) {
+    // and each hand's newest lit notes, fading out as its ball lands on later ones (see GLINT); none on a blank page
+    // (30 Nov: with Notes "No notes" their light still lit the blank paper where the notes would be)
+    if (!live && !o.blank) for (let hand = 0; hand < 2; hand++) {
       const list = paths[hand];
       if (!list.length || t < list[0].t) continue;
       let lo = 0, hi = list.length - 1;
